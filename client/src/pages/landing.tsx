@@ -66,7 +66,7 @@ export default function LandingPage() {
             <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary text-primary-foreground">
               <Database className="h-5 w-5" />
             </div>
-            <span className="font-semibold text-lg">DataVault</span>
+            <span className="font-semibold text-lg">LRP DataVault</span>
           </div>
           <div className="flex items-center gap-4">
             <ThemeToggle />
@@ -79,7 +79,6 @@ export default function LandingPage() {
           </div>
         </div>
       </header>
-
       <main>
         <section className="relative overflow-hidden py-24 sm:py-32">
           <div className="container px-6">
@@ -210,7 +209,6 @@ export default function LandingPage() {
           </div>
         </section>
       </main>
-
       <footer className="border-t py-8">
         <div className="container px-6">
           <div className="flex flex-col items-center justify-between gap-4 sm:flex-row">
