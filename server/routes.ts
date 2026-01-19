@@ -4,6 +4,28 @@ import { storage } from "./storage";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import type { RoleType } from "@shared/schema";
 import { z } from "zod";
+import multer from "multer";
+import path from "path";
+import fs from "fs";
+
+// Configure multer for file uploads
+const uploadDir = path.join(process.cwd(), "uploads");
+if (!fs.existsSync(uploadDir)) {
+  fs.mkdirSync(uploadDir, { recursive: true });
+}
+
+const upload = multer({
+  dest: uploadDir,
+  limits: { fileSize: 10 * 1024 * 1024 }, // 10MB max
+  fileFilter: (req, file, cb) => {
+    if (file.mimetype === "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" ||
+        file.mimetype === "application/vnd.ms-excel") {
+      cb(null, true);
+    } else {
+      cb(new Error("Only Excel files are allowed"));
+    }
+  },
+});
 
 // Login request validation schema
 const loginSchema = z.object({
@@ -501,6 +523,38 @@ export async function registerRoutes(
     }
   });
 
+  // Incidents file upload
+  app.post("/api/incidents/upload", isAuthenticated, requireRole('admin', 'data_entry', 'supervisory'), upload.single('file'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const userRole = req.userRole?.role;
+      
+      if (!req.file) {
+        return res.status(400).json({ message: "No file uploaded" });
+      }
+      
+      const { importIncidentsFromExcel } = await import("./import-incidents");
+      const result = await importIncidentsFromExcel(req.file.path);
+      
+      // Clean up uploaded file
+      fs.unlinkSync(req.file.path);
+      
+      await logActivity(userId, userRole, 'upload', 'incidents', undefined, {
+        inserted: result.inserted,
+        skipped: result.skipped,
+        filename: req.file.originalname,
+      }, req);
+      
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error uploading incidents:", error);
+      if (req.file && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+      res.status(500).json({ message: "Failed to process upload", error: error.message });
+    }
+  });
+
   // Incident analytics
   app.get("/api/incidents/analytics/summary", isAuthenticated, requireRole('admin', 'analyst', 'supervisory', 'individual_client', 'organization'), async (req: any, res) => {
     try {
@@ -523,6 +577,17 @@ export async function registerRoutes(
 
   // Lookup endpoints for dropdowns
   app.get("/api/lookups/crimes", isAuthenticated, async (req, res) => {
+    try {
+      const data = await storage.getCrimeTypes();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching crime types:", error);
+      res.status(500).json({ message: "Failed to fetch crime types" });
+    }
+  });
+
+  // Alias for crime-types
+  app.get("/api/lookups/crime-types", isAuthenticated, async (req, res) => {
     try {
       const data = await storage.getCrimeTypes();
       res.json(data);
