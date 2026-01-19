@@ -7,6 +7,7 @@ import { z } from "zod";
 import multer from "multer";
 import path from "path";
 import fs from "fs";
+import { canAttemptLogin, recordFailedAttempt, recordSuccessfulLogin } from "./authRateLimiter";
 
 // Configure multer for file uploads
 const uploadDir = path.join(process.cwd(), "uploads");
@@ -119,13 +120,44 @@ export async function registerRoutes(
 
       const { username, password } = parseResult.data;
 
-      // Authenticate user with credentials (rate limiting should be added in production)
+      // Check rate limiting before attempting authentication
+      const canAttempt = canAttemptLogin(username);
+      if (!canAttempt.allowed) {
+        const minutes = Math.ceil((canAttempt.remainingTimeSeconds || 0) / 60);
+        return res.status(429).json({ 
+          message: `Account temporarily locked due to too many failed attempts. Please try again in ${minutes} minute${minutes !== 1 ? 's' : ''}.`,
+          locked: true,
+          lockUntil: canAttempt.lockUntil,
+          remainingTimeSeconds: canAttempt.remainingTimeSeconds,
+        });
+      }
+
+      // Authenticate user with credentials
       const user = await storage.authenticateUser(username, password);
       
       if (!user) {
-        // Generic error message to prevent username enumeration
-        return res.status(401).json({ message: "Invalid credentials" });
+        // Record failed attempt
+        const attemptResult = recordFailedAttempt(username);
+        
+        if (attemptResult.locked) {
+          const minutes = Math.ceil((attemptResult.remainingTimeSeconds || 0) / 60);
+          return res.status(429).json({ 
+            message: `Too many failed login attempts. Your account has been temporarily locked for ${minutes} minutes.`,
+            locked: true,
+            lockUntil: attemptResult.lockUntil,
+            remainingTimeSeconds: attemptResult.remainingTimeSeconds,
+          });
+        }
+        
+        // Return error with attempts remaining
+        return res.status(401).json({ 
+          message: `Invalid username or password. ${attemptResult.attemptsRemaining} attempt${attemptResult.attemptsRemaining !== 1 ? 's' : ''} remaining before lockout.`,
+          attemptsRemaining: attemptResult.attemptsRemaining,
+        });
       }
+      
+      // Clear failed attempts on successful login
+      recordSuccessfulLogin(username);
 
       // Set up session with expires_at for compatibility with isAuthenticated middleware
       const sessionTtl = 7 * 24 * 60 * 60; // 1 week in seconds

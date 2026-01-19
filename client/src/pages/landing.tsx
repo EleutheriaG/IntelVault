@@ -6,11 +6,14 @@ import {
   HelpCircle,
   LogIn,
   Loader2,
+  AlertCircle,
+  Lock,
 } from "lucide-react";
-import { useEffect, useState, useCallback } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { Alert, AlertDescription } from "@/components/ui/alert";
 
 function useLocalTime() {
   const [time, setTime] = useState(() => {
@@ -124,10 +127,21 @@ function ParticleBackground() {
   );
 }
 
+interface LoginError {
+  message: string;
+  locked?: boolean;
+  lockUntil?: string;
+  remainingTimeSeconds?: number;
+  attemptsRemaining?: number;
+}
+
 export default function LandingPage() {
   const [isExpanded, setIsExpanded] = useState(false);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
+  const [loginError, setLoginError] = useState<LoginError | null>(null);
+  const [lockCountdown, setLockCountdown] = useState<number>(0);
+  const countdownRef = useRef<NodeJS.Timeout | null>(null);
   const { toast } = useToast();
   const localTime = useLocalTime();
 
@@ -135,30 +149,86 @@ export default function LandingPage() {
     document.documentElement.classList.add('dark');
   }, []);
 
+  // Countdown timer for lockout
+  useEffect(() => {
+    if (lockCountdown > 0) {
+      countdownRef.current = setInterval(() => {
+        setLockCountdown((prev) => {
+          if (prev <= 1) {
+            setLoginError(null);
+            return 0;
+          }
+          return prev - 1;
+        });
+      }, 1000);
+    }
+    return () => {
+      if (countdownRef.current) {
+        clearInterval(countdownRef.current);
+      }
+    };
+  }, [lockCountdown > 0]);
+
   const loginMutation = useMutation({
     mutationFn: async (credentials: { username: string; password: string }) => {
-      const res = await apiRequest("POST", "/api/auth/login", credentials);
-      return res.json();
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(credentials),
+        credentials: "include",
+      });
+      
+      const data = await res.json();
+      
+      if (!res.ok) {
+        throw { ...data, status: res.status };
+      }
+      
+      return data;
     },
     onSuccess: () => {
+      // Clear any error state
+      setLoginError(null);
+      setLockCountdown(0);
       // Invalidate auth query to refetch user state
       queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
     },
-    onError: () => {
-      toast({
-        title: "Authentication Failed",
-        description: "Invalid credentials. Please try again.",
-        variant: "destructive",
-      });
+    onError: (error: LoginError & { status?: number }) => {
+      setLoginError(error);
+      
+      // If locked, start countdown timer
+      if (error.locked && error.remainingTimeSeconds) {
+        setLockCountdown(error.remainingTimeSeconds);
+      }
+      
+      // Show toast for locked accounts
+      if (error.locked) {
+        toast({
+          title: "Account Locked",
+          description: error.message,
+          variant: "destructive",
+        });
+      }
     },
   });
 
   const handleSubmit = useCallback((e: React.FormEvent) => {
     e.preventDefault();
+    // Don't submit if locked
+    if (lockCountdown > 0) return;
     if (username.trim() && password.trim()) {
       loginMutation.mutate({ username: username.trim(), password: password.trim() });
     }
-  }, [username, password, loginMutation]);
+  }, [username, password, loginMutation, lockCountdown]);
+
+  // Format countdown time as MM:SS
+  const formatCountdown = (seconds: number) => {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return `${mins}:${secs.toString().padStart(2, '0')}`;
+  };
+
+  const isLocked = lockCountdown > 0;
 
   const handleSignInClick = () => {
     if (!isExpanded) {
@@ -258,13 +328,46 @@ export default function LandingPage() {
                       />
                     </div>
 
+                    {/* Error Message Display */}
+                    {loginError && (
+                      <Alert 
+                        variant="destructive" 
+                        className="bg-destructive/10 border-destructive/30"
+                        data-testid="alert-login-error"
+                      >
+                        {isLocked ? (
+                          <Lock className="h-4 w-4" />
+                        ) : (
+                          <AlertCircle className="h-4 w-4" />
+                        )}
+                        <AlertDescription className="ml-2">
+                          {isLocked ? (
+                            <span>
+                              {loginError.message}
+                              <br />
+                              <span className="font-mono text-sm">
+                                Time remaining: {formatCountdown(lockCountdown)}
+                              </span>
+                            </span>
+                          ) : (
+                            loginError.message
+                          )}
+                        </AlertDescription>
+                      </Alert>
+                    )}
+
                     <Button
                       type="submit"
                       className="w-full uppercase tracking-[0.15em] text-sm font-medium"
-                      disabled={loginMutation.isPending || !username.trim() || !password.trim()}
+                      disabled={loginMutation.isPending || !username.trim() || !password.trim() || isLocked}
                       data-testid="button-login-submit"
                     >
-                      {loginMutation.isPending ? (
+                      {isLocked ? (
+                        <>
+                          <Lock className="mr-2 h-4 w-4" />
+                          Locked ({formatCountdown(lockCountdown)})
+                        </>
+                      ) : loginMutation.isPending ? (
                         <>
                           <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                           Authenticating...
