@@ -2,8 +2,30 @@ import express, { type Request, Response, NextFunction } from "express";
 import { registerRoutes } from "./routes";
 import { serveStatic } from "./static";
 import { createServer } from "http";
+import { db } from "./db";
+import { incidentReports } from "@shared/schema";
+import { sql } from "drizzle-orm";
 
 const app = express();
+
+// Auto-seed incident data if database is empty
+async function autoSeedIfEmpty() {
+  try {
+    const [result] = await db.select({ count: sql<number>`count(*)` }).from(incidentReports);
+    const count = Number(result?.count || 0);
+    
+    if (count === 0) {
+      console.log("[seed] Database empty, importing demo cases...");
+      const { importIncidentsFromExcel } = await import("./import-incidents");
+      const importResult = await importIncidentsFromExcel("attached_assets/Example_Data_1768827928018.xlsx");
+      console.log(`[seed] Import complete: ${importResult.inserted} inserted, ${importResult.skipped} skipped`);
+    } else {
+      console.log(`[seed] Database has ${count} cases, skipping auto-seed`);
+    }
+  } catch (error) {
+    console.error("[seed] Auto-seed failed:", error);
+  }
+}
 const httpServer = createServer(app);
 
 declare module "http" {
@@ -60,6 +82,9 @@ app.use((req, res, next) => {
 });
 
 (async () => {
+  // Auto-seed demo data if database is empty (for production)
+  await autoSeedIfEmpty();
+  
   await registerRoutes(httpServer, app);
 
   app.use((err: any, _req: Request, res: Response, next: NextFunction) => {
