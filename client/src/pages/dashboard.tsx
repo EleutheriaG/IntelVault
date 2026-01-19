@@ -188,8 +188,8 @@ export default function Dashboard() {
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between flex-wrap gap-4">
           <div>
-            <h1 className="text-2xl font-bold" data-testid="text-dashboard-title">
-              Welcome back, {user?.firstName || "User"}
+            <h1 className="font-display text-3xl tracking-wide" data-testid="text-dashboard-title">
+              WELCOME BACK, {(user?.firstName || "User").toUpperCase()}
             </h1>
             <p className="text-muted-foreground">
               Here's what's happening with your data today.
