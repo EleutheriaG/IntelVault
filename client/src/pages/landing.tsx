@@ -141,7 +141,7 @@ export default function LandingPage() {
   const [password, setPassword] = useState("");
   const [loginError, setLoginError] = useState<LoginError | null>(null);
   const [lockCountdown, setLockCountdown] = useState<number>(0);
-  const countdownRef = useRef<NodeJS.Timeout | null>(null);
+  const countdownRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const { toast } = useToast();
   const localTime = useLocalTime();
 
