@@ -198,6 +198,28 @@ export default function Analytics() {
   const topProvince = incidentsByProvince[0]?.name || "N/A";
   const topCrime = incidentsByCrime[0]?.name || "N/A";
   const uniqueProvinces = incidentsByProvince.length;
+  
+  // Calculate advanced insights
+  const topProvinceCount = incidentsByProvince[0]?.count || 0;
+  const topProvincePercent = totalIncidents > 0 ? ((topProvinceCount / totalIncidents) * 100).toFixed(1) : "0";
+  const topCrimeCount = incidentsByCrime[0]?.count || 0;
+  const topCrimePercent = totalIncidents > 0 ? ((topCrimeCount / totalIncidents) * 100).toFixed(1) : "0";
+  const topInstitution = incidentsByInstitution[0]?.name || "N/A";
+  const topInstitutionCount = incidentsByInstitution[0]?.count || 0;
+  const topInstitutionPercent = totalIncidents > 0 ? ((topInstitutionCount / totalIncidents) * 100).toFixed(1) : "0";
+  
+  // Age group analysis
+  const mostAffectedAgeGroup = ageDistribution.reduce((prev, curr) => 
+    (curr.count > (prev?.count || 0)) ? curr : prev, ageDistribution[0]);
+  const mostAffectedAge = mostAffectedAgeGroup?.range || "Unknown";
+  const mostAffectedAgeCount = mostAffectedAgeGroup?.count || 0;
+  const mostAffectedAgePercent = totalIncidents > 0 ? ((mostAffectedAgeCount / totalIncidents) * 100).toFixed(1) : "0";
+  
+  // Concentration metrics
+  const top3ProvincesCount = incidentsByProvince.slice(0, 3).reduce((sum, p) => sum + p.count, 0);
+  const top3ProvincesPercent = totalIncidents > 0 ? ((top3ProvincesCount / totalIncidents) * 100).toFixed(1) : "0";
+  const top3CrimesCount = incidentsByCrime.slice(0, 3).reduce((sum, c) => sum + c.count, 0);
+  const top3CrimesPercent = totalIncidents > 0 ? ((top3CrimesCount / totalIncidents) * 100).toFixed(1) : "0";
 
   return (
     <div className="p-6 space-y-6">
@@ -409,6 +431,98 @@ export default function Analytics() {
           icon={Scale}
         />
       </div>
+
+      {/* Key Insights Panel */}
+      {!isLoading && totalIncidents > 0 && (
+        <Card className="border-primary/20 bg-primary/5">
+          <CardHeader className="pb-3">
+            <CardTitle className="text-lg flex items-center gap-2">
+              <BarChart3 className="h-5 w-5 text-primary" />
+              Key Insights
+            </CardTitle>
+            <CardDescription>Automated analysis of the current data set</CardDescription>
+          </CardHeader>
+          <CardContent>
+            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+              <div className="space-y-2 p-3 rounded-lg bg-background/60">
+                <h4 className="font-semibold text-sm text-primary flex items-center gap-2">
+                  <MapPin className="h-4 w-4" />
+                  Geographic Concentration
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  <strong>{topProvince}</strong> accounts for <strong>{topProvincePercent}%</strong> of all documented 
+                  incidents ({topProvinceCount.toLocaleString()} cases). The top 3 provinces represent 
+                  <strong> {top3ProvincesPercent}%</strong> of total violations, indicating geographic concentration.
+                </p>
+              </div>
+              
+              <div className="space-y-2 p-3 rounded-lg bg-background/60">
+                <h4 className="font-semibold text-sm text-primary flex items-center gap-2">
+                  <Scale className="h-4 w-4" />
+                  Violation Patterns
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  <strong>{topCrime}</strong> is the most frequently documented violation type 
+                  at <strong>{topCrimePercent}%</strong> ({topCrimeCount.toLocaleString()} cases). 
+                  The top 3 crime categories account for <strong>{top3CrimesPercent}%</strong> of all incidents.
+                </p>
+              </div>
+              
+              <div className="space-y-2 p-3 rounded-lg bg-background/60">
+                <h4 className="font-semibold text-sm text-primary flex items-center gap-2">
+                  <Building2 className="h-4 w-4" />
+                  Institutional Involvement
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  <strong>{topInstitution}</strong> is associated with the highest number of 
+                  incidents, representing <strong>{topInstitutionPercent}%</strong> of documented 
+                  cases ({topInstitutionCount.toLocaleString()} incidents).
+                </p>
+              </div>
+              
+              <div className="space-y-2 p-3 rounded-lg bg-background/60">
+                <h4 className="font-semibold text-sm text-primary flex items-center gap-2">
+                  <Users className="h-4 w-4" />
+                  Demographic Profile
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  The <strong>{mostAffectedAge}</strong> age group is most affected, comprising 
+                  <strong> {mostAffectedAgePercent}%</strong> of victims ({mostAffectedAgeCount.toLocaleString()} individuals). 
+                  This demographic data can inform targeted intervention strategies.
+                </p>
+              </div>
+              
+              <div className="space-y-2 p-3 rounded-lg bg-background/60">
+                <h4 className="font-semibold text-sm text-primary flex items-center gap-2">
+                  <Calendar className="h-4 w-4" />
+                  Temporal Trends
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  {incidentsByMonth.length > 0 ? (
+                    <>Data spans <strong>{incidentsByMonth.length}</strong> months of documentation. 
+                    {incidentsByMonth.length >= 2 && (
+                      <> The most recent month shows <strong>{incidentsByMonth[incidentsByMonth.length - 1]?.incidents || 0}</strong> incidents.</>
+                    )}</>
+                  ) : "Temporal data is being compiled."}
+                </p>
+              </div>
+              
+              <div className="space-y-2 p-3 rounded-lg bg-background/60">
+                <h4 className="font-semibold text-sm text-primary flex items-center gap-2">
+                  <AlertTriangle className="h-4 w-4" />
+                  Data Coverage
+                </h4>
+                <p className="text-sm text-muted-foreground">
+                  Documentation covers <strong>{uniqueProvinces}</strong> provinces, 
+                  <strong> {incidentsByCrime.length}</strong> violation types, and 
+                  <strong> {incidentsByInstitution.length}</strong> institutions. 
+                  A total of <strong>{totalIncidents.toLocaleString()}</strong> cases have been recorded.
+                </p>
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+      )}
 
       <Tabs defaultValue="overview" className="space-y-4">
         <TabsList>
