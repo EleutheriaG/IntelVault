@@ -51,6 +51,9 @@ export interface IStorage {
     pendingRecords: number;
     approvedRecords: number;
     recentActivity: number;
+    totalCases: number;
+    crimeTypeBreakdown: { name: string; count: number }[];
+    recentCases: { id: string; victimName: string; crime: string; date: string }[];
   }>;
   
   // Analytics
@@ -421,6 +424,9 @@ export class DatabaseStorage implements IStorage {
     pendingRecords: number;
     approvedRecords: number;
     recentActivity: number;
+    totalCases: number;
+    crimeTypeBreakdown: { name: string; count: number }[];
+    recentCases: { id: string; victimName: string; crime: string; date: string }[];
   }> {
     const [totalResult] = await db.select({ count: sql<number>`count(*)` }).from(dataEntries);
     const [pendingResult] = await db.select({ count: sql<number>`count(*)` })
@@ -437,11 +443,44 @@ export class DatabaseStorage implements IStorage {
       .from(activityLogs)
       .where(sql`${activityLogs.createdAt} >= ${oneWeekAgo}`);
 
+    // Get total incident cases
+    const [casesResult] = await db.select({ count: sql<number>`count(*)` }).from(incidentReports);
+    
+    // Get crime type breakdown (top 5)
+    const crimeBreakdown = await db.select({
+      name: incidentReports.crime,
+      count: sql<number>`count(*)`,
+    })
+      .from(incidentReports)
+      .where(sql`${incidentReports.crime} IS NOT NULL`)
+      .groupBy(incidentReports.crime)
+      .orderBy(desc(sql`count(*)`))
+      .limit(5);
+    
+    // Get recent cases (last 5)
+    const recentCasesData = await db.select({
+      id: incidentReports.id,
+      victimName: incidentReports.victimName,
+      crime: incidentReports.crime,
+      incidentDate: incidentReports.incidentDate,
+    })
+      .from(incidentReports)
+      .orderBy(desc(incidentReports.createdAt))
+      .limit(5);
+
     return {
       totalRecords: Number(totalResult?.count || 0),
       pendingRecords: Number(pendingResult?.count || 0),
       approvedRecords: Number(approvedResult?.count || 0),
       recentActivity: Number(activityResult?.count || 0),
+      totalCases: Number(casesResult?.count || 0),
+      crimeTypeBreakdown: crimeBreakdown.map(c => ({ name: c.name || 'Unknown', count: Number(c.count) })),
+      recentCases: recentCasesData.map(c => ({
+        id: c.id,
+        victimName: c.victimName || 'Unknown',
+        crime: c.crime || 'Unknown',
+        date: c.incidentDate ? new Date(c.incidentDate).toLocaleDateString() : 'Unknown',
+      })),
     };
   }
 

@@ -31,6 +31,9 @@ interface DashboardStats {
   approvedRecords: number;
   recentActivity: number;
   myRecords?: number;
+  totalCases: number;
+  crimeTypeBreakdown: { name: string; count: number }[];
+  recentCases: { id: string; victimName: string; crime: string; date: string }[];
 }
 
 function StatCard({
@@ -210,25 +213,17 @@ export default function Dashboard() {
 
       <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
         <StatCard
-          title="Total Records"
-          value={stats?.totalRecords || 0}
-          description="All data entries"
+          title="Total Cases"
+          value={stats?.totalCases || 0}
+          description="Documented violations"
           icon={ClipboardList}
           loading={statsLoading}
         />
         <StatCard
-          title="Pending Review"
-          value={stats?.pendingRecords || 0}
-          description="Awaiting approval"
-          icon={Clock}
-          loading={statsLoading}
-        />
-        <StatCard
-          title="Approved"
-          value={stats?.approvedRecords || 0}
-          description="Verified records"
-          icon={CheckCircle}
-          trend={{ value: 12, positive: true }}
+          title="Violation Types"
+          value={stats?.crimeTypeBreakdown?.length || 0}
+          description="Unique categories"
+          icon={AlertTriangle}
           loading={statsLoading}
         />
         <StatCard
@@ -236,6 +231,13 @@ export default function Dashboard() {
           value={stats?.recentActivity || 0}
           description="Actions this week"
           icon={Activity}
+          loading={statsLoading}
+        />
+        <StatCard
+          title="Data Entries"
+          value={stats?.approvedRecords || 0}
+          description="Verified records"
+          icon={CheckCircle}
           loading={statsLoading}
         />
       </div>
@@ -319,54 +321,74 @@ export default function Dashboard() {
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
-                <Calendar className="h-4 w-4" />
-                Today's Overview
+                <BarChart3 className="h-4 w-4" />
+                Top Violation Types
               </CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">New entries</span>
-                <Badge variant="secondary">+5</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Pending approval</span>
-                <Badge variant="outline">{stats?.pendingRecords || 0}</Badge>
-              </div>
-              <div className="flex items-center justify-between">
-                <span className="text-sm text-muted-foreground">Completed</span>
-                <Badge className="bg-accent text-accent-foreground">12</Badge>
-              </div>
+            <CardContent className="space-y-3">
+              {statsLoading ? (
+                <div className="space-y-2">
+                  {[1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-8 w-full" />
+                  ))}
+                </div>
+              ) : stats?.crimeTypeBreakdown?.length ? (
+                stats.crimeTypeBreakdown.map((crime, idx) => {
+                  const percentage = stats.totalCases > 0 ? Math.round((crime.count / stats.totalCases) * 100) : 0;
+                  return (
+                    <div key={idx}>
+                      <div className="flex items-center justify-between text-sm mb-1">
+                        <span className="text-muted-foreground truncate flex-1">{crime.name}</span>
+                        <span className="font-medium ml-2">{crime.count}</span>
+                      </div>
+                      <div className="h-2 rounded-full bg-muted overflow-hidden">
+                        <div className="h-full bg-destructive/70 rounded-full" style={{ width: `${percentage}%` }} />
+                      </div>
+                    </div>
+                  );
+                })
+              ) : (
+                <p className="text-sm text-muted-foreground">No data available</p>
+              )}
             </CardContent>
           </Card>
 
           <Card>
-            <CardHeader>
+            <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0">
               <CardTitle className="flex items-center gap-2">
-                <BarChart3 className="h-4 w-4" />
-                Quick Stats
+                <FileText className="h-4 w-4" />
+                Recent Cases
               </CardTitle>
+              <Button variant="ghost" size="sm" asChild>
+                <Link href="/records">View All</Link>
+              </Button>
             </CardHeader>
             <CardContent>
-              <div className="space-y-4">
-                <div>
-                  <div className="flex items-center justify-between text-sm mb-2">
-                    <span className="text-muted-foreground">Completion rate</span>
-                    <span className="font-medium">78%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div className="h-full w-[78%] bg-primary rounded-full" />
-                  </div>
+              {statsLoading ? (
+                <div className="space-y-2">
+                  {[1, 2, 3].map((i) => (
+                    <Skeleton key={i} className="h-10 w-full" />
+                  ))}
                 </div>
-                <div>
-                  <div className="flex items-center justify-between text-sm mb-2">
-                    <span className="text-muted-foreground">Approval rate</span>
-                    <span className="font-medium">92%</span>
-                  </div>
-                  <div className="h-2 rounded-full bg-muted overflow-hidden">
-                    <div className="h-full w-[92%] bg-accent rounded-full" />
-                  </div>
+              ) : stats?.recentCases?.length ? (
+                <div className="space-y-3">
+                  {stats.recentCases.map((caseItem) => (
+                    <div key={caseItem.id} className="flex items-start gap-3 py-2 border-b last:border-0">
+                      <div className="flex-1 min-w-0">
+                        <p className="text-sm font-medium truncate">{caseItem.victimName}</p>
+                        <div className="flex items-center gap-2 mt-1">
+                          <Badge variant="outline" className="text-xs bg-destructive/10 text-destructive border-destructive/20">
+                            {caseItem.crime}
+                          </Badge>
+                          <span className="text-xs text-muted-foreground">{caseItem.date}</span>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-              </div>
+              ) : (
+                <p className="text-sm text-muted-foreground py-4 text-center">No cases documented yet</p>
+              )}
             </CardContent>
           </Card>
         </div>
