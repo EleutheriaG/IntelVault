@@ -1,16 +1,371 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
 import { storage } from "./storage";
+import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
+import type { RoleType } from "@shared/schema";
+
+// Extend Express Request to include user claims
+declare global {
+  namespace Express {
+    interface User {
+      claims: {
+        sub: string;
+        email?: string;
+        first_name?: string;
+        last_name?: string;
+      };
+    }
+  }
+}
+
+// Middleware to check user role
+function requireRole(...allowedRoles: RoleType[]) {
+  return async (req: any, res: any, next: any) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      if (!userId) {
+        return res.status(401).json({ message: "Unauthorized" });
+      }
+
+      const userRole = await storage.getUserRole(userId);
+      if (!userRole || !allowedRoles.includes(userRole.role as RoleType)) {
+        return res.status(403).json({ message: "Forbidden: Insufficient permissions" });
+      }
+
+      req.userRole = userRole;
+      next();
+    } catch (error) {
+      console.error("Role check error:", error);
+      res.status(500).json({ message: "Internal server error" });
+    }
+  };
+}
+
+// Activity logging helper
+async function logActivity(
+  userId: string,
+  userRole: string | undefined,
+  actionType: string,
+  resource?: string,
+  resourceId?: string,
+  details?: any,
+  req?: any
+) {
+  try {
+    await storage.createActivityLog({
+      userId,
+      userRole,
+      actionType,
+      resource,
+      resourceId,
+      details,
+      ipAddress: req?.ip || req?.connection?.remoteAddress,
+      userAgent: req?.get('user-agent'),
+      status: 'success',
+    });
+  } catch (error) {
+    console.error("Failed to log activity:", error);
+  }
+}
 
 export async function registerRoutes(
   httpServer: Server,
   app: Express
 ): Promise<Server> {
-  // put application routes here
-  // prefix all routes with /api
+  // Setup auth
+  await setupAuth(app);
+  registerAuthRoutes(app);
 
-  // use storage to perform CRUD operations on the storage interface
-  // e.g. storage.insertUser(user) or storage.getUserByUsername(username)
+  // Seed validation data on startup
+  await storage.seedValidationData();
+
+  // Get user role endpoint
+  app.get("/api/user/role", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const userRole = await storage.getUserRole(userId);
+      
+      // If no role assigned, assign default role (individual_client for new users)
+      if (!userRole) {
+        const newRole = await storage.assignUserRole({
+          userId,
+          role: 'individual_client',
+          assignedBy: 'system',
+        });
+        
+        await logActivity(userId, 'individual_client', 'user_create', 'user', userId, {
+          defaultRole: 'individual_client'
+        }, req);
+        
+        return res.json({ role: newRole.role, userRole: newRole });
+      }
+      
+      res.json({ role: userRole.role, userRole });
+    } catch (error) {
+      console.error("Error fetching user role:", error);
+      res.status(500).json({ message: "Failed to fetch user role" });
+    }
+  });
+
+  // Dashboard stats
+  app.get("/api/dashboard/stats", isAuthenticated, async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const stats = await storage.getDashboardStats(userId);
+      res.json(stats);
+    } catch (error) {
+      console.error("Error fetching dashboard stats:", error);
+      res.status(500).json({ message: "Failed to fetch dashboard stats" });
+    }
+  });
+
+  // Data entries CRUD
+  app.get("/api/data-entries", isAuthenticated, async (req: any, res) => {
+    try {
+      const { page, limit, search, status } = req.query;
+      const userId = req.user?.claims?.sub;
+      const userRole = await storage.getUserRole(userId);
+      
+      // External users can only see their own data
+      const isExternal = ['individual_client', 'organization'].includes(userRole?.role || '');
+      
+      const result = await storage.getDataEntries({
+        page: parseInt(page as string) || 1,
+        limit: parseInt(limit as string) || 10,
+        search: search as string,
+        status: status as string,
+        userId: isExternal ? userId : undefined,
+      });
+      
+      res.json({
+        ...result,
+        page: parseInt(page as string) || 1,
+        totalPages: Math.ceil(result.total / (parseInt(limit as string) || 10)),
+      });
+    } catch (error) {
+      console.error("Error fetching data entries:", error);
+      res.status(500).json({ message: "Failed to fetch data entries" });
+    }
+  });
+
+  app.post("/api/data-entries", isAuthenticated, requireRole('admin', 'data_entry', 'supervisory'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const userRole = await storage.getUserRole(userId);
+      
+      // Validate request body
+      const { insertDataEntrySchema } = await import("@shared/schema");
+      const parseResult = insertDataEntrySchema.safeParse(req.body);
+      
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          message: "Validation error", 
+          errors: parseResult.error.flatten().fieldErrors 
+        });
+      }
+      
+      const entry = await storage.createDataEntry({
+        ...parseResult.data,
+        createdBy: userId,
+      });
+      
+      await logActivity(userId, userRole?.role, 'create', 'data_entry', entry.id, {
+        entryNumber: entry.entryNumber,
+      }, req);
+      
+      res.status(201).json(entry);
+    } catch (error) {
+      console.error("Error creating data entry:", error);
+      res.status(500).json({ message: "Failed to create data entry" });
+    }
+  });
+
+  app.put("/api/data-entries/:id", isAuthenticated, requireRole('admin', 'data_entry', 'supervisory'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const userRole = await storage.getUserRole(userId);
+      const { id } = req.params;
+      
+      // Validate request body (partial validation for updates)
+      const { insertDataEntrySchema } = await import("@shared/schema");
+      const parseResult = insertDataEntrySchema.partial().safeParse(req.body);
+      
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          message: "Validation error", 
+          errors: parseResult.error.flatten().fieldErrors 
+        });
+      }
+      
+      const entry = await storage.updateDataEntry(id, {
+        ...parseResult.data,
+        updatedBy: userId,
+      });
+      
+      if (!entry) {
+        return res.status(404).json({ message: "Entry not found" });
+      }
+      
+      await logActivity(userId, userRole?.role, 'update', 'data_entry', id, parseResult.data, req);
+      
+      res.json(entry);
+    } catch (error) {
+      console.error("Error updating data entry:", error);
+      res.status(500).json({ message: "Failed to update data entry" });
+    }
+  });
+
+  app.post("/api/data-entries/:id/approve", isAuthenticated, requireRole('admin', 'supervisory'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const userRole = await storage.getUserRole(userId);
+      const { id } = req.params;
+      
+      const entry = await storage.approveDataEntry(id, userId);
+      
+      if (!entry) {
+        return res.status(404).json({ message: "Entry not found" });
+      }
+      
+      await logActivity(userId, userRole?.role, 'approve', 'data_entry', id, {
+        entryNumber: entry.entryNumber,
+      }, req);
+      
+      res.json(entry);
+    } catch (error) {
+      console.error("Error approving data entry:", error);
+      res.status(500).json({ message: "Failed to approve data entry" });
+    }
+  });
+
+  // Activity logs
+  app.get("/api/activity-logs", isAuthenticated, requireRole('admin', 'supervisory', 'analyst', 'junior_it'), async (req: any, res) => {
+    try {
+      const { page, limit, actionType, role } = req.query;
+      
+      const result = await storage.getActivityLogs({
+        page: parseInt(page as string) || 1,
+        limit: parseInt(limit as string) || 15,
+        actionType: actionType as string,
+        role: role as string,
+      });
+      
+      res.json({
+        ...result,
+        page: parseInt(page as string) || 1,
+        totalPages: Math.ceil(result.total / (parseInt(limit as string) || 15)),
+      });
+    } catch (error) {
+      console.error("Error fetching activity logs:", error);
+      res.status(500).json({ message: "Failed to fetch activity logs" });
+    }
+  });
+
+  // Validation data endpoints
+  app.get("/api/validation/countries", isAuthenticated, async (req, res) => {
+    try {
+      const data = await storage.getCountries();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching countries:", error);
+      res.status(500).json({ message: "Failed to fetch countries" });
+    }
+  });
+
+  app.get("/api/validation/states/:countryCode", isAuthenticated, async (req, res) => {
+    try {
+      const { countryCode } = req.params;
+      const data = await storage.getStates(countryCode);
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching states:", error);
+      res.status(500).json({ message: "Failed to fetch states" });
+    }
+  });
+
+  app.get("/api/validation/cities/:stateCode", isAuthenticated, async (req, res) => {
+    try {
+      const { stateCode } = req.params;
+      const data = await storage.getCities(stateCode);
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching cities:", error);
+      res.status(500).json({ message: "Failed to fetch cities" });
+    }
+  });
+
+  app.get("/api/validation/categories", isAuthenticated, async (req, res) => {
+    try {
+      const data = await storage.getCategories();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching categories:", error);
+      res.status(500).json({ message: "Failed to fetch categories" });
+    }
+  });
+
+  // Analytics
+  app.get("/api/analytics", isAuthenticated, requireRole('admin', 'analyst', 'supervisory'), async (req: any, res) => {
+    try {
+      const data = await storage.getAnalyticsData();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching analytics:", error);
+      res.status(500).json({ message: "Failed to fetch analytics" });
+    }
+  });
+
+  // Admin endpoints
+  app.get("/api/admin/users", isAuthenticated, requireRole('admin'), async (req: any, res) => {
+    try {
+      const { page, limit, search, role } = req.query;
+      
+      const result = await storage.getAllUsers({
+        page: parseInt(page as string) || 1,
+        limit: parseInt(limit as string) || 10,
+        search: search as string,
+        role: role as string,
+      });
+      
+      res.json({
+        ...result,
+        page: parseInt(page as string) || 1,
+        totalPages: Math.ceil(result.total / (parseInt(limit as string) || 10)),
+      });
+    } catch (error) {
+      console.error("Error fetching users:", error);
+      res.status(500).json({ message: "Failed to fetch users" });
+    }
+  });
+
+  app.put("/api/admin/users/:userId/role", isAuthenticated, requireRole('admin'), async (req: any, res) => {
+    try {
+      const adminId = req.user?.claims?.sub;
+      const { userId } = req.params;
+      const { role } = req.body;
+      
+      // Validate role
+      const { roleEnum } = await import("@shared/schema");
+      if (!roleEnum.includes(role)) {
+        return res.status(400).json({ message: "Invalid role" });
+      }
+      
+      const userRole = await storage.updateUserRole(userId, role, adminId);
+      
+      if (!userRole) {
+        return res.status(404).json({ message: "User not found" });
+      }
+      
+      await logActivity(adminId, 'admin', 'role_change', 'user', userId, {
+        newRole: role,
+      }, req);
+      
+      res.json(userRole);
+    } catch (error) {
+      console.error("Error updating user role:", error);
+      res.status(500).json({ message: "Failed to update user role" });
+    }
+  });
 
   return httpServer;
 }

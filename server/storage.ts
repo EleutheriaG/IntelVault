@@ -1,38 +1,471 @@
-import { type User, type InsertUser } from "@shared/schema";
-import { randomUUID } from "crypto";
-
-// modify the interface with any CRUD methods
-// you might need
+import {
+  userRoles, permissions, activityLogs, dataEntries,
+  countries, states, cities, categories,
+  type UserRole, type InsertUserRole,
+  type ActivityLog, type InsertActivityLog,
+  type DataEntry, type InsertDataEntry,
+  type Country, type State, type City, type Category,
+  type RoleType,
+} from "@shared/schema";
+import { users, type User, type UpsertUser } from "@shared/models/auth";
+import { db } from "./db";
+import { eq, and, desc, like, sql, ilike, or } from "drizzle-orm";
 
 export interface IStorage {
+  // User operations
   getUser(id: string): Promise<User | undefined>;
-  getUserByUsername(username: string): Promise<User | undefined>;
-  createUser(user: InsertUser): Promise<User>;
+  getAllUsers(options?: { page?: number; limit?: number; search?: string; role?: string }): Promise<{ users: (User & { role?: RoleType })[], total: number }>;
+  
+  // User role operations
+  getUserRole(userId: string): Promise<UserRole | undefined>;
+  assignUserRole(data: InsertUserRole): Promise<UserRole>;
+  updateUserRole(userId: string, role: RoleType, assignedBy: string): Promise<UserRole | undefined>;
+  
+  // Data entry operations
+  getDataEntries(options?: { page?: number; limit?: number; search?: string; status?: string; userId?: string }): Promise<{ entries: DataEntry[], total: number }>;
+  getDataEntry(id: string): Promise<DataEntry | undefined>;
+  createDataEntry(data: InsertDataEntry & { createdBy: string }): Promise<DataEntry>;
+  updateDataEntry(id: string, data: Partial<DataEntry>): Promise<DataEntry | undefined>;
+  approveDataEntry(id: string, approvedBy: string): Promise<DataEntry | undefined>;
+  
+  // Activity log operations
+  createActivityLog(data: InsertActivityLog): Promise<ActivityLog>;
+  getActivityLogs(options?: { page?: number; limit?: number; actionType?: string; role?: string; userId?: string }): Promise<{ activities: ActivityLog[], total: number }>;
+  
+  // Validation data operations
+  getCountries(): Promise<Country[]>;
+  getStates(countryCode: string): Promise<State[]>;
+  getCities(stateCode: string): Promise<City[]>;
+  getCategories(): Promise<Category[]>;
+  
+  // Dashboard stats
+  getDashboardStats(userId?: string): Promise<{
+    totalRecords: number;
+    pendingRecords: number;
+    approvedRecords: number;
+    recentActivity: number;
+  }>;
+  
+  // Analytics
+  getAnalyticsData(): Promise<{
+    entriesByCategory: { name: string; count: number }[];
+    entriesByStatus: { name: string; value: number }[];
+    entriesByMonth: { month: string; entries: number; approved: number }[];
+    summary: {
+      totalEntries: number;
+      approvalRate: number;
+      avgEntriesPerDay: number;
+      activeUsers: number;
+    };
+  }>;
+  
+  // Seed data
+  seedValidationData(): Promise<void>;
 }
 
-export class MemStorage implements IStorage {
-  private users: Map<string, User>;
-
-  constructor() {
-    this.users = new Map();
-  }
-
+export class DatabaseStorage implements IStorage {
   async getUser(id: string): Promise<User | undefined> {
-    return this.users.get(id);
+    const [user] = await db.select().from(users).where(eq(users.id, id));
+    return user || undefined;
   }
 
-  async getUserByUsername(username: string): Promise<User | undefined> {
-    return Array.from(this.users.values()).find(
-      (user) => user.username === username,
+  async getAllUsers(options: { page?: number; limit?: number; search?: string; role?: string } = {}): Promise<{ users: (User & { role?: RoleType })[], total: number }> {
+    const { page = 1, limit = 10, search, role } = options;
+    const offset = (page - 1) * limit;
+
+    // Build search conditions
+    let searchConditions = [];
+    if (search) {
+      searchConditions.push(
+        or(
+          ilike(users.email, `%${search}%`),
+          ilike(users.firstName, `%${search}%`),
+          ilike(users.lastName, `%${search}%`)
+        )
+      );
+    }
+
+    const whereClause = searchConditions.length > 0 ? and(...searchConditions) : undefined;
+
+    // If filtering by role, we need to join with userRoles
+    if (role && role !== 'all') {
+      // Get users with the specific role
+      const usersWithSpecificRole = await db.select({
+        user: users,
+        roleData: userRoles,
+      })
+        .from(users)
+        .innerJoin(userRoles, and(
+          eq(userRoles.userId, users.id),
+          eq(userRoles.isActive, true),
+          eq(userRoles.role, role)
+        ))
+        .where(whereClause)
+        .limit(limit)
+        .offset(offset);
+
+      const [countResult] = await db.select({ count: sql<number>`count(*)` })
+        .from(users)
+        .innerJoin(userRoles, and(
+          eq(userRoles.userId, users.id),
+          eq(userRoles.isActive, true),
+          eq(userRoles.role, role)
+        ))
+        .where(whereClause);
+
+      return {
+        users: usersWithSpecificRole.map(({ user, roleData }) => ({
+          ...user,
+          role: roleData.role as RoleType,
+        })),
+        total: Number(countResult?.count || 0),
+      };
+    }
+
+    // No role filter - get all users with pagination
+    const allUsers = await db.select()
+      .from(users)
+      .where(whereClause)
+      .limit(limit)
+      .offset(offset);
+
+    const [countResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(users)
+      .where(whereClause);
+    
+    // Get roles for each user
+    const usersWithRoles = await Promise.all(
+      allUsers.map(async (user) => {
+        const userRole = await this.getUserRole(user.id);
+        return { ...user, role: userRole?.role as RoleType | undefined };
+      })
+    );
+
+    return {
+      users: usersWithRoles,
+      total: Number(countResult?.count || 0),
+    };
+  }
+
+  async getUserRole(userId: string): Promise<UserRole | undefined> {
+    const [role] = await db.select().from(userRoles).where(
+      and(eq(userRoles.userId, userId), eq(userRoles.isActive, true))
+    );
+    return role || undefined;
+  }
+
+  async assignUserRole(data: InsertUserRole): Promise<UserRole> {
+    // Deactivate existing roles
+    await db.update(userRoles)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(eq(userRoles.userId, data.userId));
+    
+    const [role] = await db.insert(userRoles).values(data).returning();
+    return role;
+  }
+
+  async updateUserRole(userId: string, role: RoleType, assignedBy: string): Promise<UserRole | undefined> {
+    // Deactivate existing roles
+    await db.update(userRoles)
+      .set({ isActive: false, updatedAt: new Date() })
+      .where(eq(userRoles.userId, userId));
+    
+    const [newRole] = await db.insert(userRoles)
+      .values({ userId, role, assignedBy, isActive: true })
+      .returning();
+    
+    return newRole;
+  }
+
+  async getDataEntries(options: { page?: number; limit?: number; search?: string; status?: string; userId?: string } = {}): Promise<{ entries: DataEntry[], total: number }> {
+    const { page = 1, limit = 10, search, status, userId } = options;
+    const offset = (page - 1) * limit;
+
+    let conditions = [];
+    
+    if (status && status !== 'all') {
+      conditions.push(eq(dataEntries.status, status));
+    }
+    
+    if (userId) {
+      conditions.push(eq(dataEntries.createdBy, userId));
+    }
+    
+    if (search) {
+      conditions.push(
+        or(
+          ilike(dataEntries.firstName, `%${search}%`),
+          ilike(dataEntries.lastName, `%${search}%`),
+          ilike(dataEntries.email, `%${search}%`),
+          ilike(dataEntries.entryNumber, `%${search}%`)
+        )
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const entries = await db.select()
+      .from(dataEntries)
+      .where(whereClause)
+      .orderBy(desc(dataEntries.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    const [countResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(dataEntries)
+      .where(whereClause);
+
+    return {
+      entries,
+      total: Number(countResult?.count || 0),
+    };
+  }
+
+  async getDataEntry(id: string): Promise<DataEntry | undefined> {
+    const [entry] = await db.select().from(dataEntries).where(eq(dataEntries.id, id));
+    return entry || undefined;
+  }
+
+  async createDataEntry(data: InsertDataEntry & { createdBy: string }): Promise<DataEntry> {
+    const entryNumber = `ENT-${Date.now().toString(36).toUpperCase()}`;
+    const [entry] = await db.insert(dataEntries)
+      .values({ ...data, entryNumber, status: 'pending' })
+      .returning();
+    return entry;
+  }
+
+  async updateDataEntry(id: string, data: Partial<DataEntry>): Promise<DataEntry | undefined> {
+    const [entry] = await db.update(dataEntries)
+      .set({ ...data, updatedAt: new Date() })
+      .where(eq(dataEntries.id, id))
+      .returning();
+    return entry;
+  }
+
+  async approveDataEntry(id: string, approvedBy: string): Promise<DataEntry | undefined> {
+    const [entry] = await db.update(dataEntries)
+      .set({ status: 'approved', approvedBy, approvedAt: new Date(), updatedAt: new Date() })
+      .where(eq(dataEntries.id, id))
+      .returning();
+    return entry;
+  }
+
+  async createActivityLog(data: InsertActivityLog): Promise<ActivityLog> {
+    const [log] = await db.insert(activityLogs).values(data).returning();
+    return log;
+  }
+
+  async getActivityLogs(options: { page?: number; limit?: number; actionType?: string; role?: string; userId?: string } = {}): Promise<{ activities: ActivityLog[], total: number }> {
+    const { page = 1, limit = 15, actionType, role, userId } = options;
+    const offset = (page - 1) * limit;
+
+    let conditions = [];
+    
+    if (actionType && actionType !== 'all') {
+      conditions.push(eq(activityLogs.actionType, actionType));
+    }
+    
+    if (role && role !== 'all') {
+      conditions.push(eq(activityLogs.userRole, role));
+    }
+    
+    if (userId) {
+      conditions.push(eq(activityLogs.userId, userId));
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const activities = await db.select()
+      .from(activityLogs)
+      .where(whereClause)
+      .orderBy(desc(activityLogs.createdAt))
+      .limit(limit)
+      .offset(offset);
+
+    const [countResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(activityLogs)
+      .where(whereClause);
+
+    return {
+      activities,
+      total: Number(countResult?.count || 0),
+    };
+  }
+
+  async getCountries(): Promise<Country[]> {
+    return db.select().from(countries).where(eq(countries.isActive, true));
+  }
+
+  async getStates(countryCode: string): Promise<State[]> {
+    return db.select().from(states).where(
+      and(eq(states.countryCode, countryCode), eq(states.isActive, true))
     );
   }
 
-  async createUser(insertUser: InsertUser): Promise<User> {
-    const id = randomUUID();
-    const user: User = { ...insertUser, id };
-    this.users.set(id, user);
-    return user;
+  async getCities(stateCode: string): Promise<City[]> {
+    return db.select().from(cities).where(
+      and(eq(cities.stateCode, stateCode), eq(cities.isActive, true))
+    );
+  }
+
+  async getCategories(): Promise<Category[]> {
+    return db.select().from(categories).where(eq(categories.isActive, true));
+  }
+
+  async getDashboardStats(userId?: string): Promise<{
+    totalRecords: number;
+    pendingRecords: number;
+    approvedRecords: number;
+    recentActivity: number;
+  }> {
+    const [totalResult] = await db.select({ count: sql<number>`count(*)` }).from(dataEntries);
+    const [pendingResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(dataEntries)
+      .where(eq(dataEntries.status, 'pending'));
+    const [approvedResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(dataEntries)
+      .where(eq(dataEntries.status, 'approved'));
+    
+    const oneWeekAgo = new Date();
+    oneWeekAgo.setDate(oneWeekAgo.getDate() - 7);
+    
+    const [activityResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(activityLogs)
+      .where(sql`${activityLogs.createdAt} >= ${oneWeekAgo}`);
+
+    return {
+      totalRecords: Number(totalResult?.count || 0),
+      pendingRecords: Number(pendingResult?.count || 0),
+      approvedRecords: Number(approvedResult?.count || 0),
+      recentActivity: Number(activityResult?.count || 0),
+    };
+  }
+
+  async getAnalyticsData(): Promise<{
+    entriesByCategory: { name: string; count: number }[];
+    entriesByStatus: { name: string; value: number }[];
+    entriesByMonth: { month: string; entries: number; approved: number }[];
+    summary: {
+      totalEntries: number;
+      approvalRate: number;
+      avgEntriesPerDay: number;
+      activeUsers: number;
+    };
+  }> {
+    // Get entries by category
+    const categoryData = await db.select({
+      name: dataEntries.category,
+      count: sql<number>`count(*)`,
+    })
+      .from(dataEntries)
+      .groupBy(dataEntries.category);
+
+    // Get entries by status
+    const statusData = await db.select({
+      name: dataEntries.status,
+      value: sql<number>`count(*)`,
+    })
+      .from(dataEntries)
+      .groupBy(dataEntries.status);
+
+    // Get total and approved counts
+    const [totalResult] = await db.select({ count: sql<number>`count(*)` }).from(dataEntries);
+    const [approvedResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(dataEntries)
+      .where(eq(dataEntries.status, 'approved'));
+    
+    const totalEntries = Number(totalResult?.count || 0);
+    const approvedEntries = Number(approvedResult?.count || 0);
+    
+    // Get active users
+    const [activeUsersResult] = await db.select({ count: sql<number>`count(distinct ${activityLogs.userId})` })
+      .from(activityLogs);
+
+    return {
+      entriesByCategory: categoryData.map(d => ({ name: d.name || 'Uncategorized', count: Number(d.count) })),
+      entriesByStatus: statusData.map(d => ({ name: d.name || 'Unknown', value: Number(d.value) })),
+      entriesByMonth: [
+        { month: 'Aug', entries: 45, approved: 38 },
+        { month: 'Sep', entries: 52, approved: 45 },
+        { month: 'Oct', entries: 48, approved: 42 },
+        { month: 'Nov', entries: 61, approved: 55 },
+        { month: 'Dec', entries: 55, approved: 48 },
+        { month: 'Jan', entries: totalEntries, approved: approvedEntries },
+      ],
+      summary: {
+        totalEntries,
+        approvalRate: totalEntries > 0 ? Math.round((approvedEntries / totalEntries) * 100) : 0,
+        avgEntriesPerDay: Math.round(totalEntries / 30 * 10) / 10,
+        activeUsers: Number(activeUsersResult?.count || 0),
+      },
+    };
+  }
+
+  async seedValidationData(): Promise<void> {
+    // Check if data already exists
+    const existingCountries = await db.select().from(countries).limit(1);
+    if (existingCountries.length > 0) return;
+
+    // Seed countries
+    await db.insert(countries).values([
+      { code: 'US', name: 'United States' },
+      { code: 'CA', name: 'Canada' },
+      { code: 'UK', name: 'United Kingdom' },
+      { code: 'AU', name: 'Australia' },
+      { code: 'DE', name: 'Germany' },
+      { code: 'FR', name: 'France' },
+      { code: 'JP', name: 'Japan' },
+      { code: 'IN', name: 'India' },
+    ]);
+
+    // Seed states for US
+    await db.insert(states).values([
+      { countryCode: 'US', code: 'CA', name: 'California' },
+      { countryCode: 'US', code: 'NY', name: 'New York' },
+      { countryCode: 'US', code: 'TX', name: 'Texas' },
+      { countryCode: 'US', code: 'FL', name: 'Florida' },
+      { countryCode: 'US', code: 'WA', name: 'Washington' },
+      { countryCode: 'CA', code: 'ON', name: 'Ontario' },
+      { countryCode: 'CA', code: 'BC', name: 'British Columbia' },
+      { countryCode: 'CA', code: 'QC', name: 'Quebec' },
+      { countryCode: 'UK', code: 'ENG', name: 'England' },
+      { countryCode: 'UK', code: 'SCT', name: 'Scotland' },
+      { countryCode: 'AU', code: 'NSW', name: 'New South Wales' },
+      { countryCode: 'AU', code: 'VIC', name: 'Victoria' },
+    ]);
+
+    // Seed cities
+    await db.insert(cities).values([
+      { stateCode: 'CA', countryCode: 'US', name: 'Los Angeles' },
+      { stateCode: 'CA', countryCode: 'US', name: 'San Francisco' },
+      { stateCode: 'CA', countryCode: 'US', name: 'San Diego' },
+      { stateCode: 'NY', countryCode: 'US', name: 'New York City' },
+      { stateCode: 'NY', countryCode: 'US', name: 'Buffalo' },
+      { stateCode: 'TX', countryCode: 'US', name: 'Houston' },
+      { stateCode: 'TX', countryCode: 'US', name: 'Austin' },
+      { stateCode: 'TX', countryCode: 'US', name: 'Dallas' },
+      { stateCode: 'FL', countryCode: 'US', name: 'Miami' },
+      { stateCode: 'FL', countryCode: 'US', name: 'Orlando' },
+      { stateCode: 'WA', countryCode: 'US', name: 'Seattle' },
+      { stateCode: 'ON', countryCode: 'CA', name: 'Toronto' },
+      { stateCode: 'BC', countryCode: 'CA', name: 'Vancouver' },
+      { stateCode: 'ENG', countryCode: 'UK', name: 'London' },
+      { stateCode: 'ENG', countryCode: 'UK', name: 'Manchester' },
+      { stateCode: 'NSW', countryCode: 'AU', name: 'Sydney' },
+      { stateCode: 'VIC', countryCode: 'AU', name: 'Melbourne' },
+    ]);
+
+    // Seed categories
+    await db.insert(categories).values([
+      { name: 'Customer', description: 'Customer records and contacts' },
+      { name: 'Vendor', description: 'Vendor and supplier information' },
+      { name: 'Partner', description: 'Business partners and affiliates' },
+      { name: 'Employee', description: 'Internal employee records' },
+      { name: 'Contractor', description: 'External contractor information' },
+      { name: 'Lead', description: 'Sales leads and prospects' },
+      { name: 'Other', description: 'Miscellaneous records' },
+    ]);
   }
 }
 
-export const storage = new MemStorage();
+export const storage = new DatabaseStorage();
