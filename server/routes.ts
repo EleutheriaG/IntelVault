@@ -497,7 +497,8 @@ export async function registerRoutes(
       });
       
       res.json({
-        ...result,
+        incidents: result.reports,
+        total: result.total,
         page: parseInt(page as string) || 1,
         totalPages: Math.ceil(result.total / (parseInt(limit as string) || 20)),
       });

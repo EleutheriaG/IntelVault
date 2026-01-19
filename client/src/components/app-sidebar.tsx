@@ -47,7 +47,7 @@ const internalMenuItems = [
     roles: ["admin", "data_entry", "supervisory"] as RoleType[],
   },
   {
-    title: "Data Records",
+    title: "Cases",
     url: "/records",
     icon: ClipboardList,
     roles: ["admin", "data_entry", "supervisory", "analyst", "junior_it"] as RoleType[],
@@ -89,7 +89,7 @@ const externalMenuItems = [
     roles: ["individual_client", "organization"] as RoleType[],
   },
   {
-    title: "View Records",
+    title: "View Cases",
     url: "/records",
     icon: Eye,
     roles: ["individual_client", "organization"] as RoleType[],
