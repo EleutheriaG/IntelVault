@@ -1,0 +1,117 @@
+{
+  "colorScheme": "light",
+  "fonts": [
+    {
+      "family": "Poppins",
+      "count": 87
+    },
+    {
+      "family": "Roboto",
+      "count": 42
+    },
+    {
+      "family": "Monda",
+      "count": 15
+    },
+    {
+      "family": "sans-serif",
+      "count": 5
+    },
+    {
+      "family": "Arial Black",
+      "count": 3
+    },
+    {
+      "family": "Gadget",
+      "count": 3
+    },
+    {
+      "family": "Helvetica",
+      "count": 2
+    },
+    {
+      "family": "Arial",
+      "count": 2
+    }
+  ],
+  "colors": {
+    "primary": "#005F66",
+    "accent": "#75D69C",
+    "background": "#666666",
+    "textPrimary": "#666666",
+    "link": "#75D69C"
+  },
+  "typography": {
+    "fontFamilies": {
+      "primary": "Poppins",
+      "heading": "Poppins"
+    },
+    "fontStacks": {
+      "body": [
+        "Poppins"
+      ],
+      "heading": [
+        "Poppins"
+      ],
+      "paragraph": [
+        "Poppins"
+      ]
+    },
+    "fontSizes": {
+      "h1": "13px",
+      "h2": "24px",
+      "body": "13px"
+    }
+  },
+  "spacing": {
+    "baseUnit": 4,
+    "borderRadius": "4px"
+  },
+  "components": {
+    "input": {
+      "background": "#EBEEF0",
+      "textColor": "#000000",
+      "borderColor": "#CFD8DC",
+      "borderRadius": "0px",
+      "borderRadiusCorners": {
+        "topLeft": "0px",
+        "topRight": "0px",
+        "bottomRight": "0px",
+        "bottomLeft": "0px"
+      },
+      "shadow": "none"
+    }
+  },
+  "images": {
+    "logo": "File saved at: attached_assets/logo.png",
+    "favicon": "File saved at: attached_assets/favicon.ico",
+    "ogImage": null
+  },
+  "__framework_hints": [
+    "Powered by WPBakery Page Builder - drag and drop page builder for WordPress.",
+    "bootstrap"
+  ],
+  "__llm_logo_reasoning": {
+    "selectedIndex": 0,
+    "reasoning": "Strong indicators: header logo linking to homepage, header location, visible, top-left position, highest logo on page, alt matches logo/brand, class contains logo, reasonable size. Score: 125 (clear winner by 125 points)",
+    "confidence": 0.9
+  },
+  "__llm_button_reasoning": {
+    "primary": {
+      "index": -1,
+      "text": "N/A",
+      "reasoning": "LLM failed"
+    },
+    "secondary": {
+      "index": -1,
+      "text": "N/A",
+      "reasoning": "LLM failed"
+    },
+    "confidence": 0
+  },
+  "confidence": {
+    "buttons": 0,
+    "colors": 0,
+    "overall": 0
+  }
+}
