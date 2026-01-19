@@ -1,115 +1,314 @@
 import { Button } from "@/components/ui/button";
-import { ThemeToggle } from "@/components/theme-toggle";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
 import {
   Database,
-  ArrowRight,
   HelpCircle,
+  LogIn,
+  Loader2,
 } from "lucide-react";
-import { useEffect } from "react";
+import { useEffect, useState, useCallback } from "react";
+import { useMutation } from "@tanstack/react-query";
+import { apiRequest, queryClient } from "@/lib/queryClient";
+import { useToast } from "@/hooks/use-toast";
 
-function AnimatedBackground() {
+function useLocalTime() {
+  const [time, setTime] = useState(() => {
+    return new Intl.DateTimeFormat('en-US', {
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+      hour12: true,
+    }).format(new Date());
+  });
+
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setTime(new Intl.DateTimeFormat('en-US', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        hour12: true,
+      }).format(new Date()));
+    }, 1000);
+    return () => clearInterval(interval);
+  }, []);
+
+  return time;
+}
+
+function ParticleBackground() {
+  useEffect(() => {
+    const canvas = document.getElementById('particle-canvas') as HTMLCanvasElement;
+    if (!canvas) return;
+    
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    let animationId: number;
+    let particles: Array<{
+      x: number;
+      y: number;
+      vx: number;
+      vy: number;
+      size: number;
+      opacity: number;
+    }> = [];
+
+    const resize = () => {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    };
+
+    const createParticles = () => {
+      particles = [];
+      const count = Math.floor((canvas.width * canvas.height) / 15000);
+      for (let i = 0; i < count; i++) {
+        particles.push({
+          x: Math.random() * canvas.width,
+          y: Math.random() * canvas.height,
+          vx: (Math.random() - 0.5) * 0.2,
+          vy: (Math.random() - 0.5) * 0.2,
+          size: Math.random() * 1.5 + 0.5,
+          opacity: Math.random() * 0.3 + 0.1,
+        });
+      }
+    };
+
+    const animate = () => {
+      if (document.hidden) {
+        animationId = requestAnimationFrame(animate);
+        return;
+      }
+
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      particles.forEach((p) => {
+        p.x += p.vx;
+        p.y += p.vy;
+
+        if (p.x < 0) p.x = canvas.width;
+        if (p.x > canvas.width) p.x = 0;
+        if (p.y < 0) p.y = canvas.height;
+        if (p.y > canvas.height) p.y = 0;
+
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+        ctx.fillStyle = `rgba(255, 255, 255, ${p.opacity})`;
+        ctx.fill();
+      });
+
+      animationId = requestAnimationFrame(animate);
+    };
+
+    resize();
+    createParticles();
+    animate();
+
+    window.addEventListener('resize', () => {
+      resize();
+      createParticles();
+    });
+
+    return () => {
+      cancelAnimationFrame(animationId);
+      window.removeEventListener('resize', resize);
+    };
+  }, []);
+
   return (
-    <div className="absolute inset-0 overflow-hidden pointer-events-none">
-      <div className="absolute inset-0 bg-gradient-to-b from-background via-background to-background" />
-      <svg className="absolute inset-0 w-full h-full opacity-[0.03]" xmlns="http://www.w3.org/2000/svg">
-        <defs>
-          <pattern id="grid" width="80" height="80" patternUnits="userSpaceOnUse">
-            <path d="M 80 0 L 0 0 0 80" fill="none" stroke="currentColor" strokeWidth="0.5" />
-          </pattern>
-        </defs>
-        <rect width="100%" height="100%" fill="url(#grid)" />
-      </svg>
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[600px] h-[600px] bg-gradient-radial from-white/[0.02] via-transparent to-transparent rounded-full blur-3xl" />
-      <div className="absolute bottom-0 left-0 w-full h-32 bg-gradient-to-t from-white/[0.01] to-transparent" />
-    </div>
+    <canvas
+      id="particle-canvas"
+      className="fixed inset-0 pointer-events-none z-0"
+    />
   );
 }
 
 export default function LandingPage() {
+  const [isExpanded, setIsExpanded] = useState(false);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const { toast } = useToast();
+  const localTime = useLocalTime();
+
   useEffect(() => {
     document.documentElement.classList.add('dark');
   }, []);
 
-  return (
-    <div className="min-h-screen bg-background text-foreground">
-      <AnimatedBackground />
+  const loginMutation = useMutation({
+    mutationFn: async (credentials: { username: string; password: string }) => {
+      const res = await apiRequest("POST", "/api/auth/login", credentials);
+      return res.json();
+    },
+    onSuccess: () => {
+      // Invalidate auth query to refetch user state
+      queryClient.invalidateQueries({ queryKey: ["/api/auth/user"] });
+    },
+    onError: () => {
+      toast({
+        title: "Authentication Failed",
+        description: "Invalid credentials. Please try again.",
+        variant: "destructive",
+      });
+    },
+  });
 
-      <header className="fixed top-0 left-0 right-0 z-50 border-b border-border/50 bg-background/90 backdrop-blur-md">
-        <div className="container flex h-14 items-center justify-between px-6">
-          <div className="flex items-center gap-3">
-            <Database className="h-5 w-5 text-foreground" />
+  const handleSubmit = useCallback((e: React.FormEvent) => {
+    e.preventDefault();
+    if (username.trim() && password.trim()) {
+      loginMutation.mutate({ username: username.trim(), password: password.trim() });
+    }
+  }, [username, password, loginMutation]);
+
+  const handleSignInClick = () => {
+    if (!isExpanded) {
+      setIsExpanded(true);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-background text-foreground flex flex-col">
+      <ParticleBackground />
+
+      <header className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-sm">
+        <div className="container flex h-12 items-center justify-between px-6">
+          <div className="flex items-center gap-2">
+            <Database className="h-4 w-4 text-muted-foreground" />
             <span 
-              className="text-xl tracking-[0.2em] font-light uppercase"
-              style={{ fontFamily: 'var(--font-display)' }}
+              className="text-xs uppercase tracking-[0.15em] text-muted-foreground font-light"
             >
-              LRP DATA VAULT
+              LRP Data Vault
             </span>
           </div>
-          <div className="flex items-center gap-1">
-            <Button variant="ghost" size="sm" asChild data-testid="button-help">
-              <a href="#help" className="text-xs uppercase tracking-wider font-medium">
-                <HelpCircle className="h-4 w-4 mr-1.5" />
-                Help
-              </a>
-            </Button>
-            <ThemeToggle />
-            <Button size="sm" asChild data-testid="button-login">
-              <a href="/api/login" className="text-xs uppercase tracking-wider font-medium">
-                Sign In
-                <ArrowRight className="ml-1.5 h-3 w-3" />
-              </a>
-            </Button>
+          <div className="text-xs uppercase tracking-wider text-muted-foreground font-mono">
+            {localTime}
           </div>
         </div>
       </header>
 
-      <main className="relative min-h-screen flex items-center justify-center">
-        <div className="container px-6 relative z-10">
-          <div className="mx-auto max-w-4xl text-center">
-            <h1 
-              className="text-6xl sm:text-7xl md:text-8xl lg:text-9xl font-normal tracking-[0.15em] uppercase mb-6"
-              style={{ fontFamily: 'var(--font-display)' }}
-            >
-              LRP DATA VAULT
-            </h1>
-            
-            <div className="w-full max-w-xl mx-auto h-px bg-gradient-to-r from-transparent via-foreground/30 to-transparent mb-6" />
-            
-            <p 
-              className="text-sm sm:text-base uppercase tracking-[0.3em] text-muted-foreground font-light"
-            >
-              Secure Enterprise Data Management
-            </p>
-
-            <div className="mt-16">
-              <Button 
-                size="lg" 
-                asChild 
-                data-testid="button-get-started"
-                className="uppercase tracking-[0.2em] text-sm font-medium px-8"
-              >
-                <a href="/api/login">
+      <main className="flex-1 flex items-center justify-center relative z-10 pt-12 pb-16">
+        <div className="w-full max-w-sm px-6">
+          <div 
+            className={`transition-all duration-500 ease-out ${
+              isExpanded ? 'opacity-100' : 'opacity-100'
+            }`}
+          >
+            {!isExpanded ? (
+              <div className="text-center">
+                <Button
+                  size="lg"
+                  onClick={handleSignInClick}
+                  data-testid="button-signin-expand"
+                  className="uppercase tracking-[0.2em] text-sm font-medium px-12 py-6 h-auto"
+                >
+                  <LogIn className="mr-2 h-4 w-4" />
                   Sign In
-                  <ArrowRight className="ml-2 h-4 w-4" />
-                </a>
-              </Button>
-            </div>
+                </Button>
+              </div>
+            ) : (
+              <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
+                <div className="bg-card/50 backdrop-blur-md border border-border/50 rounded-md p-6">
+                  <div className="text-center mb-6">
+                    <h2 
+                      className="text-xl uppercase tracking-[0.15em] font-light mb-2"
+                      style={{ fontFamily: 'var(--font-display)' }}
+                    >
+                      Sign In
+                    </h2>
+                    <p className="text-xs text-muted-foreground uppercase tracking-wider">
+                      Enter your credentials
+                    </p>
+                  </div>
+                  
+                  <form onSubmit={handleSubmit} className="space-y-4">
+                    <div className="space-y-2">
+                      <Label 
+                        htmlFor="username" 
+                        className="text-xs uppercase tracking-wider text-muted-foreground"
+                      >
+                        Username / Code
+                      </Label>
+                      <Input
+                        id="username"
+                        type="text"
+                        value={username}
+                        onChange={(e) => setUsername(e.target.value)}
+                        placeholder="Enter username or code"
+                        data-testid="input-username"
+                        className="bg-background/50 border-border/50"
+                        autoFocus
+                      />
+                    </div>
+                    
+                    <div className="space-y-2">
+                      <Label 
+                        htmlFor="password" 
+                        className="text-xs uppercase tracking-wider text-muted-foreground"
+                      >
+                        Password
+                      </Label>
+                      <Input
+                        id="password"
+                        type="password"
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Enter password"
+                        data-testid="input-password"
+                        className="bg-background/50 border-border/50"
+                      />
+                    </div>
+
+                    <Button
+                      type="submit"
+                      className="w-full uppercase tracking-[0.15em] text-sm font-medium"
+                      disabled={loginMutation.isPending || !username.trim() || !password.trim()}
+                      data-testid="button-login-submit"
+                    >
+                      {loginMutation.isPending ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Authenticating...
+                        </>
+                      ) : (
+                        <>
+                          <LogIn className="mr-2 h-4 w-4" />
+                          Authenticate
+                        </>
+                      )}
+                    </Button>
+                  </form>
+
+                  <div className="mt-4 text-center">
+                    <button
+                      type="button"
+                      onClick={() => setIsExpanded(false)}
+                      className="text-xs text-muted-foreground hover:text-foreground transition-colors uppercase tracking-wider"
+                      data-testid="button-cancel"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       </main>
 
-      <footer className="fixed bottom-0 left-0 right-0 z-10 border-t border-border/30 py-4 bg-background/80 backdrop-blur-sm">
+      <footer className="fixed bottom-0 left-0 right-0 z-10 py-4 bg-background/80 backdrop-blur-sm">
         <div className="container px-6">
-          <div className="flex flex-col items-center justify-between gap-2 sm:flex-row">
-            <div className="flex items-center gap-2">
-              <Database className="h-3 w-3 text-muted-foreground" />
-              <span className="text-xs uppercase tracking-[0.15em] text-muted-foreground font-light">
-                LRP Data Vault
-              </span>
-            </div>
+          <div className="flex items-center justify-between">
             <p className="text-xs text-muted-foreground tracking-wide">
               &trade; {new Date().getFullYear()} EG Inc. All rights reserved.
             </p>
+            <button
+              type="button"
+              className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors uppercase tracking-wider"
+              data-testid="button-help"
+            >
+              <HelpCircle className="h-3 w-3" />
+              Help
+            </button>
           </div>
         </div>
       </footer>

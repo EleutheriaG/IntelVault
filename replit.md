@@ -71,8 +71,18 @@ Each role has specific permissions for creating, reading, updating, and approvin
 - **Drizzle ORM**: Database migrations via `npm run db:push`
 
 ### Authentication
+- **Dual Authentication**: Supports both Replit Auth (OIDC) and custom username/password authentication
+- **Custom Auth**: Username/password login with bcrypt password hashing via POST /api/auth/login
 - **Replit Auth**: OpenID Connect authentication (requires REPL_ID, ISSUER_URL, SESSION_SECRET)
 - Session storage in PostgreSQL sessions table
+- **Demo Credentials**: admin/admin123, dataentry/data123, analyst/analyst123
+
+### Landing Page Design
+- **Branding**: "LRP Data Vault" with professional dark theme
+- **Typography**: Bebas Neue for display headings, Inter for body text
+- **Layout**: Header (logo + local time), expandable sign-in form, footer (trademark + help)
+- **Animation**: Canvas-based subtle particle animation
+- **Footer**: "™ [year] EG Inc. All rights reserved."
 
 ### UI Libraries
 - **Radix UI**: Accessible component primitives

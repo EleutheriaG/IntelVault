@@ -10,11 +10,15 @@ import {
 import { users, type User, type UpsertUser } from "@shared/models/auth";
 import { db } from "./db";
 import { eq, and, desc, like, sql, ilike, or } from "drizzle-orm";
+import bcrypt from "bcryptjs";
 
 export interface IStorage {
   // User operations
   getUser(id: string): Promise<User | undefined>;
   getAllUsers(options?: { page?: number; limit?: number; search?: string; role?: string }): Promise<{ users: (User & { role?: RoleType })[], total: number }>;
+  authenticateUser(usernameOrEmail: string, password: string): Promise<(User & { role?: string }) | null>;
+  createUserWithCredentials(data: { username: string; password: string; email?: string; firstName?: string; lastName?: string; role?: RoleType }): Promise<User>;
+  seedDemoUsers(): Promise<void>;
   
   // User role operations
   getUserRole(userId: string): Promise<UserRole | undefined>;
@@ -67,6 +71,65 @@ export class DatabaseStorage implements IStorage {
   async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user || undefined;
+  }
+
+  async authenticateUser(usernameOrEmail: string, password: string): Promise<(User & { role?: string }) | null> {
+    // Find user by username or email
+    const [user] = await db.select().from(users).where(
+      or(
+        eq(users.username, usernameOrEmail),
+        eq(users.email, usernameOrEmail)
+      )
+    );
+    
+    if (!user || !user.passwordHash) {
+      return null;
+    }
+
+    // Securely compare password with bcrypt
+    const isValid = await bcrypt.compare(password, user.passwordHash);
+    
+    if (!isValid) {
+      return null;
+    }
+
+    // Get user role
+    const userRole = await this.getUserRole(user.id);
+    
+    return {
+      ...user,
+      role: userRole?.role,
+    };
+  }
+
+  async createUserWithCredentials(data: {
+    username: string;
+    password: string;
+    email?: string;
+    firstName?: string;
+    lastName?: string;
+    role?: RoleType;
+  }): Promise<User> {
+    const passwordHash = await bcrypt.hash(data.password, 10);
+    
+    const [user] = await db.insert(users).values({
+      username: data.username,
+      passwordHash,
+      email: data.email,
+      firstName: data.firstName,
+      lastName: data.lastName,
+    }).returning();
+
+    // Assign role if provided
+    if (data.role) {
+      await this.assignUserRole({
+        userId: user.id,
+        role: data.role,
+        assignedBy: 'system',
+      });
+    }
+
+    return user;
   }
 
   async getAllUsers(options: { page?: number; limit?: number; search?: string; role?: string } = {}): Promise<{ users: (User & { role?: RoleType })[], total: number }> {
@@ -465,6 +528,25 @@ export class DatabaseStorage implements IStorage {
       { name: 'Lead', description: 'Sales leads and prospects' },
       { name: 'Other', description: 'Miscellaneous records' },
     ]);
+  }
+
+  async seedDemoUsers(): Promise<void> {
+    // Check if demo users already exist
+    const [existingAdmin] = await db.select().from(users).where(eq(users.username, 'admin'));
+    if (existingAdmin) return;
+
+    // Create demo users with hashed passwords
+    const demoUsers = [
+      { username: 'admin', password: 'admin123', email: 'admin@lrpdatavault.com', firstName: 'System', lastName: 'Admin', role: 'admin' as RoleType },
+      { username: 'dataentry', password: 'data123', email: 'data@lrpdatavault.com', firstName: 'Data', lastName: 'Entry', role: 'data_entry' as RoleType },
+      { username: 'analyst', password: 'analyst123', email: 'analyst@lrpdatavault.com', firstName: 'Data', lastName: 'Analyst', role: 'analyst' as RoleType },
+    ];
+
+    for (const userData of demoUsers) {
+      await this.createUserWithCredentials(userData);
+    }
+
+    console.log('Demo users created: admin/admin123, dataentry/data123, analyst/analyst123');
   }
 }
 

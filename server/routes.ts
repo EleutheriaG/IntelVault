@@ -3,6 +3,13 @@ import { createServer, type Server } from "http";
 import { storage } from "./storage";
 import { setupAuth, registerAuthRoutes, isAuthenticated } from "./replit_integrations/auth";
 import type { RoleType } from "@shared/schema";
+import { z } from "zod";
+
+// Login request validation schema
+const loginSchema = z.object({
+  username: z.string().min(1, "Username is required").max(100),
+  password: z.string().min(1, "Password is required").max(255),
+});
 
 // Extend Express Request to include user claims
 declare global {
@@ -76,8 +83,60 @@ export async function registerRoutes(
   await setupAuth(app);
   registerAuthRoutes(app);
 
-  // Seed validation data on startup
+  // Custom username/password login endpoint
+  app.post("/api/auth/login", async (req: any, res) => {
+    try {
+      // Validate request body with Zod
+      const parseResult = loginSchema.safeParse(req.body);
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid request",
+          errors: parseResult.error.errors.map(e => e.message)
+        });
+      }
+
+      const { username, password } = parseResult.data;
+
+      // Authenticate user with credentials (rate limiting should be added in production)
+      const user = await storage.authenticateUser(username, password);
+      
+      if (!user) {
+        // Generic error message to prevent username enumeration
+        return res.status(401).json({ message: "Invalid credentials" });
+      }
+
+      // Set up session with expires_at for compatibility with isAuthenticated middleware
+      const sessionTtl = 7 * 24 * 60 * 60; // 1 week in seconds
+      const expiresAt = Math.floor(Date.now() / 1000) + sessionTtl;
+      
+      const sessionUser = {
+        claims: { 
+          sub: user.id, 
+          email: user.email, 
+          first_name: user.firstName, 
+          last_name: user.lastName 
+        },
+        expires_at: expiresAt,
+      };
+
+      req.login(sessionUser, (err: any) => {
+        if (err) {
+          console.error("Login error:", err);
+          return res.status(500).json({ message: "Login failed" });
+        }
+        
+        logActivity(user.id, user.role || 'unknown', 'login', 'session', undefined, { method: 'credentials' }, req);
+        res.json({ success: true, user: { id: user.id, email: user.email, role: user.role } });
+      });
+    } catch (error) {
+      console.error("Login error:", error);
+      res.status(500).json({ message: "Authentication failed" });
+    }
+  });
+
+  // Seed validation data and demo users on startup
   await storage.seedValidationData();
+  await storage.seedDemoUsers();
 
   // Get user role endpoint
   app.get("/api/user/role", isAuthenticated, async (req: any, res) => {
