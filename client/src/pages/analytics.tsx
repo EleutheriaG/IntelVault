@@ -316,16 +316,16 @@ export default function Analytics() {
                 </Select>
               </div>
               <div className="space-y-2">
-                <Label>Province</Label>
+                <Label>Region/State</Label>
                 <Select
                   value={filters.province}
                   onValueChange={(v) => handleFilterChange("province", v)}
                 >
                   <SelectTrigger data-testid="select-province-filter">
-                    <SelectValue placeholder="All provinces" />
+                    <SelectValue placeholder="All regions" />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="all">All provinces</SelectItem>
+                    <SelectItem value="all">All regions</SelectItem>
                     {provinces.map((province) => (
                       <SelectItem key={province.id} value={province.name}>
                         {province.name}
@@ -381,7 +381,7 @@ export default function Analytics() {
                 )}
                 {filters.province && filters.province !== "all" && (
                   <Badge variant="secondary" className="gap-1">
-                    Province: {filters.province}
+                    Region: {filters.province}
                   </Badge>
                 )}
                 {filters.institution && filters.institution !== "all" && (
@@ -413,13 +413,13 @@ export default function Analytics() {
           icon={AlertTriangle}
         />
         <StatCard
-          title="Provinces Affected"
+          title="Regions Affected"
           value={uniqueProvinces}
           description="Geographic coverage"
           icon={MapPin}
         />
         <StatCard
-          title="Most Affected Province"
+          title="Most Affected Region"
           value={topProvince}
           description="Highest incident count"
           icon={MapPin}
@@ -451,7 +451,7 @@ export default function Analytics() {
                 </h4>
                 <p className="text-sm text-muted-foreground">
                   <strong>{topProvince}</strong> accounts for <strong>{topProvincePercent}%</strong> of all documented 
-                  incidents ({topProvinceCount.toLocaleString()} cases). The top 3 provinces represent 
+                  incidents ({topProvinceCount.toLocaleString()} cases). The top 3 regions represent 
                   <strong> {top3ProvincesPercent}%</strong> of total violations, indicating geographic concentration.
                 </p>
               </div>
@@ -513,7 +513,7 @@ export default function Analytics() {
                   Data Coverage
                 </h4>
                 <p className="text-sm text-muted-foreground">
-                  Documentation covers <strong>{uniqueProvinces}</strong> provinces, 
+                  Documentation covers <strong>{uniqueProvinces}</strong> regions, 
                   <strong> {incidentsByCrime.length}</strong> violation types, and 
                   <strong> {incidentsByInstitution.length}</strong> institutions. 
                   A total of <strong>{totalIncidents.toLocaleString()}</strong> cases have been recorded.
@@ -530,7 +530,7 @@ export default function Analytics() {
             Index I: Case Overview
           </TabsTrigger>
           <TabsTrigger value="provincial" data-testid="tab-provincial">
-            Index II: Provincial Breakdown
+            Index II: Regional Breakdown
           </TabsTrigger>
           <TabsTrigger value="demographics" data-testid="tab-demographics">
             Index III: Demographics
@@ -681,7 +681,7 @@ export default function Analytics() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <MapPin className="h-5 w-5 text-primary" />
-                  Incidents by Province
+                  Incidents by Region
                 </CardTitle>
                 <CardDescription>Geographic distribution of human rights violations</CardDescription>
               </CardHeader>
@@ -714,8 +714,8 @@ export default function Analytics() {
 
             <Card>
               <CardHeader>
-                <CardTitle>Province Rankings</CardTitle>
-                <CardDescription>Top 10 provinces by incident count</CardDescription>
+                <CardTitle>Region Rankings</CardTitle>
+                <CardDescription>Top 10 regions by incident count</CardDescription>
               </CardHeader>
               <CardContent>
                 <div className="space-y-3">
@@ -748,9 +748,9 @@ export default function Analytics() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <PieChartIcon className="h-5 w-5 text-primary" />
-                  Provincial Distribution
+                  Regional Distribution
                 </CardTitle>
-                <CardDescription>Percentage breakdown by province</CardDescription>
+                <CardDescription>Percentage breakdown by region</CardDescription>
               </CardHeader>
               <CardContent>
                 {isLoading ? (
@@ -832,9 +832,9 @@ export default function Analytics() {
               <CardHeader>
                 <CardTitle className="flex items-center gap-2">
                   <MapPin className="h-5 w-5 text-primary" />
-                  Province Distribution
+                  Region Distribution
                 </CardTitle>
-                <CardDescription>Distribution of victims by province</CardDescription>
+                <CardDescription>Distribution of victims by region</CardDescription>
               </CardHeader>
               <CardContent>
                 {isLoading ? (

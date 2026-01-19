@@ -47,7 +47,7 @@ const incidentFormSchema = z.object({
   victimGender: z.string().optional(),
   crimeTypeId: z.coerce.number().min(1, "Crime type is required"),
   incidentDate: z.string().optional(),
-  provinceId: z.coerce.number().min(1, "Province is required"),
+  provinceId: z.coerce.number().min(1, "Region/State is required"),
   districtId: z.coerce.number().optional().nullable(),
   institutionId: z.coerce.number().optional().nullable(),
   perpetratorName: z.string().optional(),
@@ -396,7 +396,7 @@ export default function DataEntry() {
                     name="provinceId"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>Province *</FormLabel>
+                        <FormLabel>Region/State *</FormLabel>
                         <Select 
                           onValueChange={(val) => field.onChange(parseInt(val))} 
                           value={field.value?.toString() || ""}
@@ -404,7 +404,7 @@ export default function DataEntry() {
                         >
                           <FormControl>
                             <SelectTrigger data-testid="select-province">
-                              <SelectValue placeholder="Select province" />
+                              <SelectValue placeholder="Select region or state" />
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
@@ -424,14 +424,14 @@ export default function DataEntry() {
                     name="districtId"
                     render={({ field }) => (
                       <FormItem>
-                        <FormLabel>District</FormLabel>
+                        <FormLabel>City/District</FormLabel>
                         <Select 
                           onValueChange={(val) => field.onChange(val ? parseInt(val) : null)} 
                           value={field.value?.toString() || ""}
                         >
                           <FormControl>
                             <SelectTrigger data-testid="select-district">
-                              <SelectValue placeholder="Select district" />
+                              <SelectValue placeholder="Select city or district" />
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
@@ -630,8 +630,8 @@ export default function DataEntry() {
                   <Badge variant="secondary">Gender</Badge>
                   <Badge variant="secondary">Crime</Badge>
                   <Badge variant="secondary">Date</Badge>
-                  <Badge variant="secondary">Province</Badge>
-                  <Badge variant="secondary">District</Badge>
+                  <Badge variant="secondary">Region/State</Badge>
+                  <Badge variant="secondary">City/District</Badge>
                   <Badge variant="secondary">Institution</Badge>
                   <Badge variant="secondary">Perpetrator</Badge>
                   <Badge variant="secondary">Position</Badge>

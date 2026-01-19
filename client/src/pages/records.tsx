@@ -168,10 +168,10 @@ export default function Records() {
               <Select value={provinceFilter} onValueChange={(v) => { setProvinceFilter(v); setPage(1); }}>
                 <SelectTrigger className="w-[180px]" data-testid="select-province-filter">
                   <MapPin className="mr-2 h-4 w-4" />
-                  <SelectValue placeholder="Province/Region" />
+                  <SelectValue placeholder="Region/State" />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">All Provinces</SelectItem>
+                  <SelectItem value="all">All Regions</SelectItem>
                   {provinces.map((p) => (
                     <SelectItem key={p.id} value={p.name}>{p.name}</SelectItem>
                   ))}
