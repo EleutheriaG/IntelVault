@@ -79,39 +79,6 @@ export default function LandingPage() {
           </div>
         </section>
 
-        <section className="py-20">
-          <div className="container px-6">
-            <div className="mx-auto max-w-3xl text-center">
-              <h2 className="text-3xl font-bold tracking-tight sm:text-4xl mb-6">
-                Role-Based Access for Every User
-              </h2>
-              <p className="text-lg text-muted-foreground mb-12">
-                From data entry personnel to external clients, everyone gets the
-                right level of access
-              </p>
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {[
-                  { role: "Admin", desc: "Full system control", color: "bg-destructive/10 text-destructive" },
-                  { role: "Data Entry", desc: "Create & edit records", color: "bg-primary/10 text-primary" },
-                  { role: "Supervisory", desc: "Review & approve", color: "bg-secondary/80 text-secondary-foreground" },
-                  { role: "Analyst", desc: "View & analyze data", color: "bg-accent/10 text-accent" },
-                  { role: "IT Assistant", desc: "System support", color: "bg-muted text-muted-foreground" },
-                  { role: "Clients", desc: "Read-only access", color: "bg-chart-3/10 text-chart-3" },
-                ].map((item, index) => (
-                  <div
-                    key={index}
-                    className={`rounded-lg p-4 ${item.color} border`}
-                    data-testid={`role-card-${index}`}
-                  >
-                    <div className="font-semibold">{item.role}</div>
-                    <div className="text-sm opacity-80">{item.desc}</div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        </section>
-
         <section className="py-20 bg-primary text-primary-foreground">
           <div className="container px-6">
             <div className="mx-auto max-w-3xl text-center">
