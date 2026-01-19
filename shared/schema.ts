@@ -114,6 +114,59 @@ export const categories = pgTable("categories", {
   createdAt: timestamp("created_at").defaultNow(),
 });
 
+// Lookup tables for incident reports
+export const crimeTypes = pgTable("crime_types", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 200 }).notNull().unique(),
+  isActive: boolean("is_active").default(true),
+});
+
+export const provinces = pgTable("provinces", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull().unique(),
+  isActive: boolean("is_active").default(true),
+});
+
+export const districts = pgTable("districts", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 100 }).notNull(),
+  provinceId: varchar("province_id"),
+  isActive: boolean("is_active").default(true),
+});
+
+export const institutions = pgTable("institutions", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  name: varchar("name", { length: 200 }).notNull().unique(),
+  isActive: boolean("is_active").default(true),
+});
+
+// Incident reports table - main data from human rights database
+export const incidentReports = pgTable("incident_reports", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  sn: integer("sn").notNull().unique(),
+  martusCode: varchar("martus_code", { length: 50 }),
+  crime: varchar("crime", { length: 200 }).notNull(),
+  victimName: varchar("victim_name", { length: 255 }).notNull(),
+  incidentDate: timestamp("incident_date"),
+  age: integer("age"),
+  district: varchar("district", { length: 100 }),
+  province: varchar("province", { length: 100 }),
+  institution: varchar("institution", { length: 200 }),
+  barracks: varchar("barracks", { length: 255 }),
+  perpetrator: text("perpetrator"),
+  summary: text("summary"),
+  source: varchar("source", { length: 100 }),
+  createdBy: varchar("created_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+  index("idx_incident_reports_crime").on(table.crime),
+  index("idx_incident_reports_province").on(table.province),
+  index("idx_incident_reports_district").on(table.district),
+  index("idx_incident_reports_institution").on(table.institution),
+  index("idx_incident_reports_date").on(table.incidentDate),
+]);
+
 // Relations
 export const userRolesRelations = relations(userRoles, ({ one }) => ({}));
 
@@ -149,6 +202,20 @@ export const insertStateSchema = createInsertSchema(states).omit({ id: true });
 export const insertCitySchema = createInsertSchema(cities).omit({ id: true });
 export const insertCategorySchema = createInsertSchema(categories).omit({ id: true, createdAt: true });
 
+export const insertIncidentReportSchema = createInsertSchema(incidentReports).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+}).extend({
+  victimName: z.string().min(1, "Victim name is required"),
+  crime: z.string().min(1, "Crime type is required"),
+});
+
+export const insertCrimeTypeSchema = createInsertSchema(crimeTypes).omit({ id: true });
+export const insertProvinceSchema = createInsertSchema(provinces).omit({ id: true });
+export const insertDistrictSchema = createInsertSchema(districts).omit({ id: true });
+export const insertInstitutionSchema = createInsertSchema(institutions).omit({ id: true });
+
 // Types
 export type InsertUserRole = z.infer<typeof insertUserRoleSchema>;
 export type UserRole = typeof userRoles.$inferSelect;
@@ -163,3 +230,11 @@ export type Country = typeof countries.$inferSelect;
 export type State = typeof states.$inferSelect;
 export type City = typeof cities.$inferSelect;
 export type Category = typeof categories.$inferSelect;
+
+export type InsertIncidentReport = z.infer<typeof insertIncidentReportSchema>;
+export type IncidentReport = typeof incidentReports.$inferSelect;
+
+export type CrimeType = typeof crimeTypes.$inferSelect;
+export type Province = typeof provinces.$inferSelect;
+export type District = typeof districts.$inferSelect;
+export type Institution = typeof institutions.$inferSelect;

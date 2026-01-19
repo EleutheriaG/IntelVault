@@ -426,5 +426,163 @@ export async function registerRoutes(
     }
   });
 
+  // Incident Report endpoints
+  app.get("/api/incidents", isAuthenticated, async (req: any, res) => {
+    try {
+      const { page, limit, search, crime, province, institution, dateFrom, dateTo } = req.query;
+      
+      const result = await storage.getIncidentReports({
+        page: parseInt(page as string) || 1,
+        limit: parseInt(limit as string) || 20,
+        search: search as string,
+        crime: crime as string,
+        province: province as string,
+        institution: institution as string,
+        dateFrom: dateFrom ? new Date(dateFrom as string) : undefined,
+        dateTo: dateTo ? new Date(dateTo as string) : undefined,
+      });
+      
+      res.json({
+        ...result,
+        page: parseInt(page as string) || 1,
+        totalPages: Math.ceil(result.total / (parseInt(limit as string) || 20)),
+      });
+    } catch (error) {
+      console.error("Error fetching incidents:", error);
+      res.status(500).json({ message: "Failed to fetch incidents" });
+    }
+  });
+
+  app.get("/api/incidents/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { id } = req.params;
+      const report = await storage.getIncidentReport(id);
+      
+      if (!report) {
+        return res.status(404).json({ message: "Incident not found" });
+      }
+      
+      res.json(report);
+    } catch (error) {
+      console.error("Error fetching incident:", error);
+      res.status(500).json({ message: "Failed to fetch incident" });
+    }
+  });
+
+  app.post("/api/incidents", isAuthenticated, requireRole('admin', 'data_entry', 'supervisory'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const userRole = req.userRole?.role;
+      
+      const { insertIncidentReportSchema } = await import("@shared/schema");
+      const parseResult = insertIncidentReportSchema.safeParse(req.body);
+      
+      if (!parseResult.success) {
+        return res.status(400).json({ 
+          message: "Invalid data",
+          errors: parseResult.error.errors 
+        });
+      }
+      
+      const report = await storage.createIncidentReport({
+        ...parseResult.data,
+        createdBy: userId,
+      });
+      
+      await logActivity(userId, userRole, 'create', 'incident', report.id, {
+        victimName: report.victimName,
+        crime: report.crime,
+      }, req);
+      
+      res.status(201).json(report);
+    } catch (error) {
+      console.error("Error creating incident:", error);
+      res.status(500).json({ message: "Failed to create incident" });
+    }
+  });
+
+  // Incident analytics
+  app.get("/api/incidents/analytics/summary", isAuthenticated, requireRole('admin', 'analyst', 'supervisory', 'individual_client', 'organization'), async (req: any, res) => {
+    try {
+      const { crime, province, institution, dateFrom, dateTo } = req.query;
+      
+      const data = await storage.getIncidentAnalytics({
+        crime: crime as string,
+        province: province as string,
+        institution: institution as string,
+        dateFrom: dateFrom ? new Date(dateFrom as string) : undefined,
+        dateTo: dateTo ? new Date(dateTo as string) : undefined,
+      });
+      
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching incident analytics:", error);
+      res.status(500).json({ message: "Failed to fetch analytics" });
+    }
+  });
+
+  // Lookup endpoints for dropdowns
+  app.get("/api/lookups/crimes", isAuthenticated, async (req, res) => {
+    try {
+      const data = await storage.getCrimeTypes();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching crime types:", error);
+      res.status(500).json({ message: "Failed to fetch crime types" });
+    }
+  });
+
+  app.get("/api/lookups/provinces", isAuthenticated, async (req, res) => {
+    try {
+      const data = await storage.getProvinces();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching provinces:", error);
+      res.status(500).json({ message: "Failed to fetch provinces" });
+    }
+  });
+
+  app.get("/api/lookups/districts", isAuthenticated, async (req, res) => {
+    try {
+      const { provinceId } = req.query;
+      const data = await storage.getDistricts(provinceId as string);
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching districts:", error);
+      res.status(500).json({ message: "Failed to fetch districts" });
+    }
+  });
+
+  app.get("/api/lookups/institutions", isAuthenticated, async (req, res) => {
+    try {
+      const data = await storage.getInstitutions();
+      res.json(data);
+    } catch (error) {
+      console.error("Error fetching institutions:", error);
+      res.status(500).json({ message: "Failed to fetch institutions" });
+    }
+  });
+
+  // Import endpoint (admin only)
+  app.post("/api/admin/import-incidents", isAuthenticated, requireRole('admin'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const { importIncidentsFromExcel } = await import("./import-incidents");
+      const filePath = 'attached_assets/Example_Data_1768827928018.xlsx';
+      
+      const result = await importIncidentsFromExcel(filePath);
+      
+      await logActivity(userId, 'admin', 'import', 'incidents', undefined, {
+        inserted: result.inserted,
+        skipped: result.skipped,
+      }, req);
+      
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error importing incidents:", error);
+      res.status(500).json({ message: "Failed to import incidents", error: error.message });
+    }
+  });
+
   return httpServer;
 }

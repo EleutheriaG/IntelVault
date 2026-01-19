@@ -1,10 +1,13 @@
 import {
   userRoles, permissions, activityLogs, dataEntries,
   countries, states, cities, categories,
+  incidentReports, crimeTypes, provinces, districts, institutions,
   type UserRole, type InsertUserRole,
   type ActivityLog, type InsertActivityLog,
   type DataEntry, type InsertDataEntry,
   type Country, type State, type City, type Category,
+  type IncidentReport, type InsertIncidentReport,
+  type CrimeType, type Province, type District, type Institution,
   type RoleType,
 } from "@shared/schema";
 import { users, type User, type UpsertUser } from "@shared/models/auth";
@@ -63,8 +66,46 @@ export interface IStorage {
     };
   }>;
   
+  // Incident report operations
+  getIncidentReports(options?: { 
+    page?: number; 
+    limit?: number; 
+    search?: string; 
+    crime?: string; 
+    province?: string; 
+    institution?: string;
+    dateFrom?: Date;
+    dateTo?: Date;
+  }): Promise<{ reports: IncidentReport[], total: number }>;
+  getIncidentReport(id: string): Promise<IncidentReport | undefined>;
+  createIncidentReport(data: InsertIncidentReport): Promise<IncidentReport>;
+  bulkCreateIncidentReports(data: InsertIncidentReport[]): Promise<{ inserted: number; skipped: number }>;
+  
+  // Incident analytics
+  getIncidentAnalytics(filters?: { 
+    crime?: string; 
+    province?: string; 
+    institution?: string;
+    dateFrom?: Date;
+    dateTo?: Date;
+  }): Promise<{
+    totalIncidents: number;
+    byProvince: { name: string; count: number }[];
+    byCrime: { name: string; count: number }[];
+    byInstitution: { name: string; count: number }[];
+    byAgeGroup: { name: string; count: number }[];
+    byYear: { year: number; count: number }[];
+  }>;
+  
+  // Lookup operations
+  getCrimeTypes(): Promise<CrimeType[]>;
+  getProvinces(): Promise<Province[]>;
+  getDistricts(provinceId?: string): Promise<District[]>;
+  getInstitutions(): Promise<Institution[]>;
+  
   // Seed data
   seedValidationData(): Promise<void>;
+  seedIncidentLookups(): Promise<void>;
 }
 
 export class DatabaseStorage implements IStorage {
@@ -540,6 +581,7 @@ export class DatabaseStorage implements IStorage {
       { username: 'admin', password: 'admin123', email: 'admin@lrpdatavault.com', firstName: 'System', lastName: 'Admin', role: 'admin' as RoleType },
       { username: 'dataentry', password: 'data123', email: 'data@lrpdatavault.com', firstName: 'Data', lastName: 'Entry', role: 'data_entry' as RoleType },
       { username: 'analyst', password: 'analyst123', email: 'analyst@lrpdatavault.com', firstName: 'Data', lastName: 'Analyst', role: 'analyst' as RoleType },
+      { username: 'dataassistant', password: 'assistant123', email: 'assistant@lrpdatavault.com', firstName: 'Data Entry', lastName: 'Assistant', role: 'data_entry' as RoleType },
     ];
 
     for (const userData of demoUsers) {
@@ -547,6 +589,267 @@ export class DatabaseStorage implements IStorage {
     }
 
     console.log('Demo users created: admin/admin123, dataentry/data123, analyst/analyst123');
+  }
+
+  // Incident report operations
+  async getIncidentReports(options: { 
+    page?: number; 
+    limit?: number; 
+    search?: string; 
+    crime?: string; 
+    province?: string; 
+    institution?: string;
+    dateFrom?: Date;
+    dateTo?: Date;
+  } = {}): Promise<{ reports: IncidentReport[], total: number }> {
+    const { page = 1, limit = 20, search, crime, province, institution, dateFrom, dateTo } = options;
+    const offset = (page - 1) * limit;
+
+    let conditions = [];
+    
+    if (crime && crime !== 'all') {
+      conditions.push(eq(incidentReports.crime, crime));
+    }
+    if (province && province !== 'all') {
+      conditions.push(eq(incidentReports.province, province));
+    }
+    if (institution && institution !== 'all') {
+      conditions.push(eq(incidentReports.institution, institution));
+    }
+    if (dateFrom) {
+      conditions.push(sql`${incidentReports.incidentDate} >= ${dateFrom}`);
+    }
+    if (dateTo) {
+      conditions.push(sql`${incidentReports.incidentDate} <= ${dateTo}`);
+    }
+    if (search) {
+      conditions.push(
+        or(
+          ilike(incidentReports.victimName, `%${search}%`),
+          ilike(incidentReports.martusCode, `%${search}%`),
+          ilike(incidentReports.perpetrator, `%${search}%`),
+          ilike(incidentReports.summary, `%${search}%`)
+        )
+      );
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    const reports = await db.select()
+      .from(incidentReports)
+      .where(whereClause)
+      .orderBy(desc(incidentReports.sn))
+      .limit(limit)
+      .offset(offset);
+
+    const [countResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(incidentReports)
+      .where(whereClause);
+
+    return {
+      reports,
+      total: Number(countResult?.count || 0),
+    };
+  }
+
+  async getIncidentReport(id: string): Promise<IncidentReport | undefined> {
+    const [report] = await db.select().from(incidentReports).where(eq(incidentReports.id, id));
+    return report || undefined;
+  }
+
+  async createIncidentReport(data: InsertIncidentReport): Promise<IncidentReport> {
+    const [report] = await db.insert(incidentReports).values(data).returning();
+    return report;
+  }
+
+  async bulkCreateIncidentReports(data: InsertIncidentReport[]): Promise<{ inserted: number; skipped: number }> {
+    let inserted = 0;
+    let skipped = 0;
+    
+    for (const item of data) {
+      try {
+        // Check if SN already exists
+        const [existing] = await db.select().from(incidentReports).where(eq(incidentReports.sn, item.sn));
+        if (existing) {
+          skipped++;
+          continue;
+        }
+        await db.insert(incidentReports).values(item);
+        inserted++;
+      } catch (error) {
+        skipped++;
+      }
+    }
+    
+    return { inserted, skipped };
+  }
+
+  async getIncidentAnalytics(filters: { 
+    crime?: string; 
+    province?: string; 
+    institution?: string;
+    dateFrom?: Date;
+    dateTo?: Date;
+  } = {}): Promise<{
+    totalIncidents: number;
+    byProvince: { name: string; count: number }[];
+    byCrime: { name: string; count: number }[];
+    byInstitution: { name: string; count: number }[];
+    byAgeGroup: { name: string; count: number }[];
+    byYear: { year: number; count: number }[];
+  }> {
+    let conditions = [];
+    
+    if (filters.crime && filters.crime !== 'all') {
+      conditions.push(eq(incidentReports.crime, filters.crime));
+    }
+    if (filters.province && filters.province !== 'all') {
+      conditions.push(eq(incidentReports.province, filters.province));
+    }
+    if (filters.institution && filters.institution !== 'all') {
+      conditions.push(eq(incidentReports.institution, filters.institution));
+    }
+    if (filters.dateFrom) {
+      conditions.push(sql`${incidentReports.incidentDate} >= ${filters.dateFrom}`);
+    }
+    if (filters.dateTo) {
+      conditions.push(sql`${incidentReports.incidentDate} <= ${filters.dateTo}`);
+    }
+
+    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+
+    // Total count
+    const [totalResult] = await db.select({ count: sql<number>`count(*)` })
+      .from(incidentReports)
+      .where(whereClause);
+
+    // By Province
+    const byProvince = await db.select({
+      name: incidentReports.province,
+      count: sql<number>`count(*)`,
+    })
+      .from(incidentReports)
+      .where(whereClause)
+      .groupBy(incidentReports.province);
+
+    // By Crime
+    const byCrime = await db.select({
+      name: incidentReports.crime,
+      count: sql<number>`count(*)`,
+    })
+      .from(incidentReports)
+      .where(whereClause)
+      .groupBy(incidentReports.crime);
+
+    // By Institution
+    const byInstitution = await db.select({
+      name: incidentReports.institution,
+      count: sql<number>`count(*)`,
+    })
+      .from(incidentReports)
+      .where(whereClause)
+      .groupBy(incidentReports.institution);
+
+    // By Age Group
+    const byAgeGroup = await db.select({
+      ageGroup: sql<string>`CASE 
+        WHEN ${incidentReports.age} < 18 THEN 'Under 18'
+        WHEN ${incidentReports.age} BETWEEN 18 AND 25 THEN '18-25'
+        WHEN ${incidentReports.age} BETWEEN 26 AND 35 THEN '26-35'
+        WHEN ${incidentReports.age} BETWEEN 36 AND 50 THEN '36-50'
+        WHEN ${incidentReports.age} > 50 THEN 'Over 50'
+        ELSE 'Unknown'
+      END`,
+      count: sql<number>`count(*)`,
+    })
+      .from(incidentReports)
+      .where(whereClause)
+      .groupBy(sql`CASE 
+        WHEN ${incidentReports.age} < 18 THEN 'Under 18'
+        WHEN ${incidentReports.age} BETWEEN 18 AND 25 THEN '18-25'
+        WHEN ${incidentReports.age} BETWEEN 26 AND 35 THEN '26-35'
+        WHEN ${incidentReports.age} BETWEEN 36 AND 50 THEN '36-50'
+        WHEN ${incidentReports.age} > 50 THEN 'Over 50'
+        ELSE 'Unknown'
+      END`);
+
+    // By Year
+    const byYear = await db.select({
+      year: sql<number>`EXTRACT(YEAR FROM ${incidentReports.incidentDate})`,
+      count: sql<number>`count(*)`,
+    })
+      .from(incidentReports)
+      .where(and(whereClause, sql`${incidentReports.incidentDate} IS NOT NULL`))
+      .groupBy(sql`EXTRACT(YEAR FROM ${incidentReports.incidentDate})`)
+      .orderBy(sql`EXTRACT(YEAR FROM ${incidentReports.incidentDate})`);
+
+    return {
+      totalIncidents: Number(totalResult?.count || 0),
+      byProvince: byProvince.map(d => ({ name: d.name || 'Unknown', count: Number(d.count) })),
+      byCrime: byCrime.map(d => ({ name: d.name || 'Unknown', count: Number(d.count) })),
+      byInstitution: byInstitution.map(d => ({ name: d.name || 'Unknown', count: Number(d.count) })),
+      byAgeGroup: byAgeGroup.map(d => ({ name: d.ageGroup || 'Unknown', count: Number(d.count) })),
+      byYear: byYear.map(d => ({ year: Number(d.year), count: Number(d.count) })),
+    };
+  }
+
+  async getCrimeTypes(): Promise<CrimeType[]> {
+    return db.select().from(crimeTypes).where(eq(crimeTypes.isActive, true));
+  }
+
+  async getProvinces(): Promise<Province[]> {
+    return db.select().from(provinces).where(eq(provinces.isActive, true));
+  }
+
+  async getDistricts(provinceId?: string): Promise<District[]> {
+    if (provinceId) {
+      return db.select().from(districts).where(
+        and(eq(districts.provinceId, provinceId), eq(districts.isActive, true))
+      );
+    }
+    return db.select().from(districts).where(eq(districts.isActive, true));
+  }
+
+  async getInstitutions(): Promise<Institution[]> {
+    return db.select().from(institutions).where(eq(institutions.isActive, true));
+  }
+
+  async seedIncidentLookups(): Promise<void> {
+    // Check if data already exists
+    const existingProvinces = await db.select().from(provinces).limit(1);
+    if (existingProvinces.length > 0) return;
+
+    // Seed provinces from the data
+    const provinceNames = ['Koshi', 'Madhesh', 'Bagmati', 'Gandaki', 'Lumbini', 'Karnali', 'Sudurpashchim'];
+    await db.insert(provinces).values(
+      provinceNames.map(name => ({ name }))
+    );
+
+    // Seed crime types
+    const crimeTypeNames = [
+      'Extra-judicial Killing',
+      'Torture',
+      'Enforced Disappearance',
+      'Arbitrary Detention',
+      'Sexual Violence',
+      'Destruction of Property',
+    ];
+    await db.insert(crimeTypes).values(
+      crimeTypeNames.map(name => ({ name }))
+    );
+
+    // Seed institutions
+    const institutionNames = [
+      'Nepal Police',
+      'Nepal Army',
+      'Armed Police Force',
+      'Unified Command',
+    ];
+    await db.insert(institutions).values(
+      institutionNames.map(name => ({ name }))
+    );
+
+    console.log('Incident lookup tables seeded');
   }
 }
 
