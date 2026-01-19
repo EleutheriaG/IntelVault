@@ -560,6 +560,8 @@ export async function registerRoutes(
     try {
       const { crime, province, institution, dateFrom, dateTo } = req.query;
       
+      console.log("Analytics request filters:", { crime, province, institution, dateFrom, dateTo });
+      
       const data = await storage.getIncidentAnalytics({
         crime: crime as string,
         province: province as string,
@@ -567,6 +569,8 @@ export async function registerRoutes(
         dateFrom: dateFrom ? new Date(dateFrom as string) : undefined,
         dateTo: dateTo ? new Date(dateTo as string) : undefined,
       });
+      
+      console.log("Analytics response - total:", data.totalIncidents);
       
       res.json(data);
     } catch (error) {

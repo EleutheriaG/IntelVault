@@ -90,11 +90,11 @@ export interface IStorage {
     dateTo?: Date;
   }): Promise<{
     totalIncidents: number;
-    byProvince: { name: string; count: number }[];
-    byCrime: { name: string; count: number }[];
-    byInstitution: { name: string; count: number }[];
-    byAgeGroup: { name: string; count: number }[];
-    byYear: { year: number; count: number }[];
+    incidentsByProvince: { name: string; count: number }[];
+    incidentsByCrime: { name: string; count: number }[];
+    incidentsByInstitution: { name: string; count: number }[];
+    ageDistribution: { range: string; count: number }[];
+    incidentsByMonth: { month: string; incidents: number }[];
   }>;
   
   // Lookup operations
@@ -692,105 +692,128 @@ export class DatabaseStorage implements IStorage {
     dateTo?: Date;
   } = {}): Promise<{
     totalIncidents: number;
-    byProvince: { name: string; count: number }[];
-    byCrime: { name: string; count: number }[];
-    byInstitution: { name: string; count: number }[];
-    byAgeGroup: { name: string; count: number }[];
-    byYear: { year: number; count: number }[];
+    incidentsByProvince: { name: string; count: number }[];
+    incidentsByCrime: { name: string; count: number }[];
+    incidentsByInstitution: { name: string; count: number }[];
+    ageDistribution: { range: string; count: number }[];
+    incidentsByMonth: { month: string; incidents: number }[];
   }> {
-    let conditions = [];
-    
-    if (filters.crime && filters.crime !== 'all') {
-      conditions.push(eq(incidentReports.crime, filters.crime));
-    }
-    if (filters.province && filters.province !== 'all') {
-      conditions.push(eq(incidentReports.province, filters.province));
-    }
-    if (filters.institution && filters.institution !== 'all') {
-      conditions.push(eq(incidentReports.institution, filters.institution));
-    }
-    if (filters.dateFrom) {
-      conditions.push(sql`${incidentReports.incidentDate} >= ${filters.dateFrom}`);
-    }
-    if (filters.dateTo) {
-      conditions.push(sql`${incidentReports.incidentDate} <= ${filters.dateTo}`);
-    }
+    try {
+      let conditions: any[] = [];
+      
+      if (filters.crime && filters.crime !== 'all') {
+        conditions.push(eq(incidentReports.crime, filters.crime));
+      }
+      if (filters.province && filters.province !== 'all') {
+        conditions.push(eq(incidentReports.province, filters.province));
+      }
+      if (filters.institution && filters.institution !== 'all') {
+        conditions.push(eq(incidentReports.institution, filters.institution));
+      }
+      if (filters.dateFrom) {
+        conditions.push(sql`${incidentReports.incidentDate} >= ${filters.dateFrom}`);
+      }
+      if (filters.dateTo) {
+        conditions.push(sql`${incidentReports.incidentDate} <= ${filters.dateTo}`);
+      }
 
-    const whereClause = conditions.length > 0 ? and(...conditions) : undefined;
+      // Build query base - don't pass undefined to and()
+      const buildQuery = () => db.select().from(incidentReports);
 
-    // Total count
-    const [totalResult] = await db.select({ count: sql<number>`count(*)` })
-      .from(incidentReports)
-      .where(whereClause);
+      // Total count
+      const totalQuery = db.select({ count: sql<number>`count(*)::int` }).from(incidentReports);
+      if (conditions.length > 0) {
+        totalQuery.where(and(...conditions));
+      }
+      const [totalResult] = await totalQuery;
 
-    // By Province
-    const byProvince = await db.select({
-      name: incidentReports.province,
-      count: sql<number>`count(*)`,
-    })
-      .from(incidentReports)
-      .where(whereClause)
-      .groupBy(incidentReports.province);
+      // By Province - sorted by count descending
+      const provinceQuery = db.select({
+        name: incidentReports.province,
+        count: sql<number>`count(*)::int`,
+      }).from(incidentReports);
+      if (conditions.length > 0) {
+        provinceQuery.where(and(...conditions));
+      }
+      const byProvince = await provinceQuery
+        .groupBy(incidentReports.province)
+        .orderBy(sql`count(*) DESC`);
 
-    // By Crime
-    const byCrime = await db.select({
-      name: incidentReports.crime,
-      count: sql<number>`count(*)`,
-    })
-      .from(incidentReports)
-      .where(whereClause)
-      .groupBy(incidentReports.crime);
+      // By Crime - sorted by count descending
+      const crimeQuery = db.select({
+        name: incidentReports.crime,
+        count: sql<number>`count(*)::int`,
+      }).from(incidentReports);
+      if (conditions.length > 0) {
+        crimeQuery.where(and(...conditions));
+      }
+      const byCrime = await crimeQuery
+        .groupBy(incidentReports.crime)
+        .orderBy(sql`count(*) DESC`);
 
-    // By Institution
-    const byInstitution = await db.select({
-      name: incidentReports.institution,
-      count: sql<number>`count(*)`,
-    })
-      .from(incidentReports)
-      .where(whereClause)
-      .groupBy(incidentReports.institution);
+      // By Institution - sorted by count descending
+      const instQuery = db.select({
+        name: incidentReports.institution,
+        count: sql<number>`count(*)::int`,
+      }).from(incidentReports);
+      if (conditions.length > 0) {
+        instQuery.where(and(...conditions));
+      }
+      const byInstitution = await instQuery
+        .groupBy(incidentReports.institution)
+        .orderBy(sql`count(*) DESC`);
 
-    // By Age Group
-    const byAgeGroup = await db.select({
-      ageGroup: sql<string>`CASE 
+
+      // By Age Group using raw SQL for better compatibility
+      const ageGroupSql = sql`CASE 
         WHEN ${incidentReports.age} < 18 THEN 'Under 18'
-        WHEN ${incidentReports.age} BETWEEN 18 AND 25 THEN '18-25'
-        WHEN ${incidentReports.age} BETWEEN 26 AND 35 THEN '26-35'
-        WHEN ${incidentReports.age} BETWEEN 36 AND 50 THEN '36-50'
+        WHEN ${incidentReports.age} >= 18 AND ${incidentReports.age} <= 25 THEN '18-25'
+        WHEN ${incidentReports.age} >= 26 AND ${incidentReports.age} <= 35 THEN '26-35'
+        WHEN ${incidentReports.age} >= 36 AND ${incidentReports.age} <= 50 THEN '36-50'
         WHEN ${incidentReports.age} > 50 THEN 'Over 50'
         ELSE 'Unknown'
-      END`,
-      count: sql<number>`count(*)`,
-    })
-      .from(incidentReports)
-      .where(whereClause)
-      .groupBy(sql`CASE 
-        WHEN ${incidentReports.age} < 18 THEN 'Under 18'
-        WHEN ${incidentReports.age} BETWEEN 18 AND 25 THEN '18-25'
-        WHEN ${incidentReports.age} BETWEEN 26 AND 35 THEN '26-35'
-        WHEN ${incidentReports.age} BETWEEN 36 AND 50 THEN '36-50'
-        WHEN ${incidentReports.age} > 50 THEN 'Over 50'
-        ELSE 'Unknown'
-      END`);
+      END`;
+      
+      const ageQuery = db.select({
+        ageGroup: sql<string>`${ageGroupSql}`,
+        count: sql<number>`count(*)::int`,
+      }).from(incidentReports);
+      if (conditions.length > 0) {
+        ageQuery.where(and(...conditions));
+      }
+      const byAgeGroup = await ageQuery.groupBy(ageGroupSql);
 
-    // By Year
-    const byYear = await db.select({
-      year: sql<number>`EXTRACT(YEAR FROM ${incidentReports.incidentDate})`,
-      count: sql<number>`count(*)`,
-    })
-      .from(incidentReports)
-      .where(and(whereClause, sql`${incidentReports.incidentDate} IS NOT NULL`))
-      .groupBy(sql`EXTRACT(YEAR FROM ${incidentReports.incidentDate})`)
-      .orderBy(sql`EXTRACT(YEAR FROM ${incidentReports.incidentDate})`);
+      // By Month (Year-Month combination for timeline)
+      const monthConditions = [...conditions, sql`${incidentReports.incidentDate} IS NOT NULL`];
+      const byMonth = await db.select({
+        month: sql<string>`TO_CHAR(${incidentReports.incidentDate}, 'YYYY-MM')`,
+        count: sql<number>`count(*)::int`,
+      })
+        .from(incidentReports)
+        .where(and(...monthConditions))
+        .groupBy(sql`TO_CHAR(${incidentReports.incidentDate}, 'YYYY-MM')`)
+        .orderBy(sql`TO_CHAR(${incidentReports.incidentDate}, 'YYYY-MM')`);
 
-    return {
-      totalIncidents: Number(totalResult?.count || 0),
-      byProvince: byProvince.map(d => ({ name: d.name || 'Unknown', count: Number(d.count) })),
-      byCrime: byCrime.map(d => ({ name: d.name || 'Unknown', count: Number(d.count) })),
-      byInstitution: byInstitution.map(d => ({ name: d.name || 'Unknown', count: Number(d.count) })),
-      byAgeGroup: byAgeGroup.map(d => ({ name: d.ageGroup || 'Unknown', count: Number(d.count) })),
-      byYear: byYear.map(d => ({ year: Number(d.year), count: Number(d.count) })),
-    };
+      return {
+        totalIncidents: Number(totalResult?.count || 0),
+        incidentsByProvince: (byProvince || []).map(d => ({ name: d.name || 'Unknown', count: Number(d.count || 0) })),
+        incidentsByCrime: (byCrime || []).map(d => ({ name: d.name || 'Unknown', count: Number(d.count || 0) })),
+        incidentsByInstitution: (byInstitution || []).map(d => ({ name: d.name || 'Unknown', count: Number(d.count || 0) })),
+        ageDistribution: (byAgeGroup || []).map(d => ({ range: d.ageGroup || 'Unknown', count: Number(d.count || 0) })),
+        incidentsByMonth: (byMonth || []).map(d => ({ month: d.month || 'Unknown', incidents: Number(d.count || 0) })),
+      };
+    } catch (error) {
+      console.error("Error in getIncidentAnalytics:", error);
+      // Return empty results on error
+      return {
+        totalIncidents: 0,
+        incidentsByProvince: [],
+        incidentsByCrime: [],
+        incidentsByInstitution: [],
+        ageDistribution: [],
+        incidentsByMonth: [],
+      };
+    }
   }
 
   async getCrimeTypes(): Promise<CrimeType[]> {
