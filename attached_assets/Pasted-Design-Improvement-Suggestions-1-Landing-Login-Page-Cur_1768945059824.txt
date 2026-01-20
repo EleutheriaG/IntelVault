@@ -1,0 +1,50 @@
+Design Improvement Suggestions 📋
+1. Landing/Login Page
+Current: Dark theme with particle animation is visually interesting but may feel disconnected from the light-themed authenticated experience.
+Suggestions:
+	∙	Add the company logo prominently in the center above the sign-in button
+	∙	Consider a subtle gradient background instead of flat black to add depth
+	∙	The “SIGN IN” button feels isolated—add a tagline or brief value proposition above it
+	∙	Increase the contrast on the “LRP Data Vault” header text for better visibility
+2. Dashboard Page
+Current: Functional but could use more visual polish
+Suggestions:
+	∙	Add a subtle welcome banner/hero section with a gradient background
+	∙	The stat cards could benefit from subtle iconography backgrounds or accent colors on the left edge
+	∙	Consider adding micro-animations on card hover (already have hover-elevate but could enhance)
+	∙	The “Top Violation Types” bar chart would benefit from category-specific colors rather than a single red
+	∙	Add empty state illustrations when no data is available
+3. Sidebar Navigation
+Suggestions:
+	∙	Add an app logo at the top of the sidebar
+	∙	Consider collapsible sections for admin-only items
+	∙	Add subtle active state animations
+	∙	Include user avatar and role badge in the sidebar footer
+4. Color Refinements
+Current palette is good, but suggestions:
+	∙	The destructive/alert red (#E74C3C) is slightly harsh—consider a softer red like hsl(0, 65%, 55%)
+	∙	Add a proper success green (currently using chart-2) as a dedicated CSS variable
+	∙	Consider adding an amber/warning color for pending states
+5. Form & Input Improvements
+Suggestions:
+	∙	Add focus-visible ring animations
+	∙	Include inline validation with green checkmarks for valid fields
+	∙	Consider floating labels for a more modern feel
+	∙	Add subtle icons inside input fields (user icon for username, lock for password)
+6. Data Tables (Records Page)
+Suggestions:
+	∙	Add alternating row colors for better scannability
+	∙	Include row hover highlighting
+	∙	Add column resize handles
+	∙	Consider a “density” toggle (compact/comfortable/spacious)
+	∙	Add batch selection with floating action bar
+7. Typography Refinements
+Suggestions:
+	∙	The display font (Bebas Neue) is bold—ensure it’s used sparingly (headlines only)
+	∙	Increase line-height on body text from 1.4 to 1.5 or 1.6 for better readability
+	∙	Consider using font-medium instead of font-semibold for card titles
+8. Spacing & Layout
+Suggestions:
+	∙	Increase page padding from p-6 to p-8 on larger screens
+	∙	Add more vertical spacing between major sections
+	∙	Consider a max-width container (max-w-7xl) for extremely wide screens

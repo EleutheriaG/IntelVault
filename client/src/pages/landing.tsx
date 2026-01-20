@@ -8,6 +8,8 @@ import {
   Loader2,
   AlertCircle,
   Lock,
+  User,
+  KeyRound,
 } from "lucide-react";
 import { useEffect, useState, useCallback, useRef } from "react";
 import { useMutation } from "@tanstack/react-query";
@@ -237,26 +239,29 @@ export default function LandingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col">
+    <div className="min-h-screen text-foreground flex flex-col" style={{ background: 'linear-gradient(135deg, hsl(222, 47%, 8%) 0%, hsl(222, 47%, 4%) 50%, hsl(217, 33%, 10%) 100%)' }}>
       <ParticleBackground />
 
-      <header className="fixed top-0 left-0 right-0 z-50 bg-background/80 backdrop-blur-sm">
-        <div className="container flex h-12 items-center justify-between px-6">
-          <div className="flex items-center gap-2">
-            <Database className="h-4 w-4 text-muted-foreground" />
+      <header className="fixed top-0 left-0 right-0 z-50 bg-background/60 backdrop-blur-md border-b border-white/5">
+        <div className="container flex h-14 items-center justify-between px-6">
+          <div className="flex items-center gap-3">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary/20 border border-primary/30">
+              <Database className="h-4 w-4 text-primary" />
+            </div>
             <span 
-              className="text-xs uppercase tracking-[0.15em] text-muted-foreground font-light"
+              className="text-sm uppercase tracking-[0.2em] text-foreground/90 font-medium"
+              style={{ fontFamily: 'var(--font-display)' }}
             >
               LRP Data Vault
             </span>
           </div>
-          <div className="text-xs uppercase tracking-wider text-muted-foreground font-mono">
+          <div className="text-xs uppercase tracking-wider text-foreground/60 font-mono">
             {localTime}
           </div>
         </div>
       </header>
 
-      <main className="flex-1 flex items-center justify-center relative z-10 pt-12 pb-16">
+      <main className="flex-1 flex items-center justify-center relative z-10 pt-14 pb-16">
         <div className="w-full max-w-sm px-6">
           <div 
             className={`transition-all duration-500 ease-out ${
@@ -264,12 +269,28 @@ export default function LandingPage() {
             }`}
           >
             {!isExpanded ? (
-              <div className="text-center">
+              <div className="text-center space-y-8">
+                <div className="space-y-4">
+                  <div className="flex justify-center">
+                    <div className="flex h-20 w-20 items-center justify-center rounded-2xl bg-primary/20 border border-primary/30 shadow-lg shadow-primary/20">
+                      <Database className="h-10 w-10 text-primary" />
+                    </div>
+                  </div>
+                  <h1 
+                    className="text-4xl uppercase tracking-[0.15em] text-foreground"
+                    style={{ fontFamily: 'var(--font-display)' }}
+                  >
+                    LRP Data Vault
+                  </h1>
+                  <p className="text-sm text-foreground/60 max-w-xs mx-auto leading-relaxed">
+                    Secure enterprise data management for human rights documentation
+                  </p>
+                </div>
                 <Button
                   size="lg"
                   onClick={handleSignInClick}
                   data-testid="button-signin-expand"
-                  className="uppercase tracking-[0.2em] text-sm font-medium px-12 py-6 h-auto"
+                  className="uppercase tracking-[0.2em] text-sm font-medium px-12 py-6 h-auto shadow-lg shadow-primary/30"
                 >
                   <LogIn className="mr-2 h-4 w-4" />
                   Sign In
@@ -298,16 +319,19 @@ export default function LandingPage() {
                       >
                         Username / Code
                       </Label>
-                      <Input
-                        id="username"
-                        type="text"
-                        value={username}
-                        onChange={(e) => setUsername(e.target.value)}
-                        placeholder="Enter username or code"
-                        data-testid="input-username"
-                        className="bg-background/50 border-border/50"
-                        autoFocus
-                      />
+                      <div className="relative">
+                        <User className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          id="username"
+                          type="text"
+                          value={username}
+                          onChange={(e) => setUsername(e.target.value)}
+                          placeholder="Enter username or code"
+                          data-testid="input-username"
+                          className="bg-background/50 border-border/50 pl-10"
+                          autoFocus
+                        />
+                      </div>
                     </div>
                     
                     <div className="space-y-2">
@@ -317,15 +341,18 @@ export default function LandingPage() {
                       >
                         Password
                       </Label>
-                      <Input
-                        id="password"
-                        type="password"
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Enter password"
-                        data-testid="input-password"
-                        className="bg-background/50 border-border/50"
-                      />
+                      <div className="relative">
+                        <KeyRound className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                        <Input
+                          id="password"
+                          type="password"
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder="Enter password"
+                          data-testid="input-password"
+                          className="bg-background/50 border-border/50 pl-10"
+                        />
+                      </div>
                     </div>
 
                     {/* Error Message Display */}
