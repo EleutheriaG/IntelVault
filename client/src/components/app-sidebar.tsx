@@ -23,6 +23,7 @@ import {
   Activity,
   Database,
   Eye,
+  FileText,
 } from "lucide-react";
 import { useAuth } from "@/hooks/use-auth";
 import { useUserRole } from "@/hooks/use-user-role";
@@ -50,6 +51,12 @@ const internalMenuItems = [
     title: "Cases",
     url: "/records",
     icon: ClipboardList,
+    roles: ["admin", "data_entry", "supervisory", "analyst", "junior_it"] as RoleType[],
+  },
+  {
+    title: "Documents",
+    url: "/documents",
+    icon: FileText,
     roles: ["admin", "data_entry", "supervisory", "analyst", "junior_it"] as RoleType[],
   },
   {

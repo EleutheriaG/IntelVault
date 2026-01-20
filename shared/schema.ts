@@ -140,6 +140,28 @@ export const institutions = pgTable("institutions", {
   isActive: boolean("is_active").default(true),
 });
 
+// Documents table for case document storage with full-text search
+export const documents = pgTable("documents", {
+  id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
+  fileName: varchar("file_name", { length: 500 }).notNull(),
+  originalName: varchar("original_name", { length: 500 }).notNull(),
+  mimeType: varchar("mime_type", { length: 100 }),
+  fileSize: integer("file_size"),
+  extractedText: text("extracted_text"),
+  searchVector: text("search_vector"), // Will store tsvector as text, cast in queries
+  extractedFields: jsonb("extracted_fields"), // Parsed fields: victimName, dates, locations, etc.
+  linkedIncidentId: varchar("linked_incident_id"), // Link to incident_reports if fields extracted
+  status: varchar("status", { length: 50 }).default('processed'), // pending, processed, failed, linked
+  processingNotes: text("processing_notes"),
+  uploadedBy: varchar("uploaded_by"),
+  createdAt: timestamp("created_at").defaultNow(),
+  updatedAt: timestamp("updated_at").defaultNow(),
+}, (table) => [
+  index("idx_documents_status").on(table.status),
+  index("idx_documents_linked_incident").on(table.linkedIncidentId),
+  index("idx_documents_uploaded_by").on(table.uploadedBy),
+]);
+
 // Incident reports table - main data from human rights database
 export const incidentReports = pgTable("incident_reports", {
   id: varchar("id").primaryKey().default(sql`gen_random_uuid()`),
@@ -211,6 +233,12 @@ export const insertIncidentReportSchema = createInsertSchema(incidentReports).om
   crime: z.string().min(1, "Crime type is required"),
 });
 
+export const insertDocumentSchema = createInsertSchema(documents).omit({
+  id: true,
+  createdAt: true,
+  updatedAt: true,
+});
+
 export const insertCrimeTypeSchema = createInsertSchema(crimeTypes).omit({ id: true });
 export const insertProvinceSchema = createInsertSchema(provinces).omit({ id: true });
 export const insertDistrictSchema = createInsertSchema(districts).omit({ id: true });
@@ -238,3 +266,6 @@ export type CrimeType = typeof crimeTypes.$inferSelect;
 export type Province = typeof provinces.$inferSelect;
 export type District = typeof districts.$inferSelect;
 export type Institution = typeof institutions.$inferSelect;
+
+export type InsertDocument = z.infer<typeof insertDocumentSchema>;
+export type Document = typeof documents.$inferSelect;

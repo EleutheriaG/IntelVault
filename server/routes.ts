@@ -686,5 +686,188 @@ export async function registerRoutes(
     }
   });
 
+  // ============ DOCUMENT MANAGEMENT ENDPOINTS ============
+
+  // Configure multer for document uploads
+  const documentUpload = multer({
+    dest: uploadDir,
+    limits: { fileSize: 50 * 1024 * 1024 }, // 50MB max
+    fileFilter: (req, file, cb) => {
+      if (file.mimetype === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
+          file.originalname.endsWith('.docx')) {
+        cb(null, true);
+      } else {
+        cb(new Error("Only DOCX files are allowed"));
+      }
+    },
+  });
+
+  // Get all documents
+  app.get("/api/documents", isAuthenticated, async (req: any, res) => {
+    try {
+      const limit = parseInt(req.query.limit as string) || 50;
+      const offset = parseInt(req.query.offset as string) || 0;
+      
+      const { getAllDocuments } = await import("./document-processor");
+      const result = await getAllDocuments(limit, offset);
+      
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error fetching documents:", error);
+      res.status(500).json({ message: "Failed to fetch documents", error: error.message });
+    }
+  });
+
+  // Search documents with full-text search
+  app.get("/api/documents/search", isAuthenticated, async (req: any, res) => {
+    try {
+      const query = req.query.q as string;
+      const limit = parseInt(req.query.limit as string) || 20;
+      const offset = parseInt(req.query.offset as string) || 0;
+      
+      if (!query || query.trim().length < 2) {
+        return res.status(400).json({ message: "Search query must be at least 2 characters" });
+      }
+      
+      const { searchDocuments } = await import("./document-processor");
+      const result = await searchDocuments(query, limit, offset);
+      
+      await logActivity(
+        req.user?.claims?.sub, 
+        req.userRole?.role, 
+        'search', 
+        'documents', 
+        undefined, 
+        { query, resultsCount: result.total },
+        req
+      );
+      
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error searching documents:", error);
+      res.status(500).json({ message: "Failed to search documents", error: error.message });
+    }
+  });
+
+  // Get single document by ID
+  app.get("/api/documents/:id", isAuthenticated, async (req: any, res) => {
+    try {
+      const { getDocumentById } = await import("./document-processor");
+      const document = await getDocumentById(req.params.id);
+      
+      if (!document) {
+        return res.status(404).json({ message: "Document not found" });
+      }
+      
+      res.json(document);
+    } catch (error: any) {
+      console.error("Error fetching document:", error);
+      res.status(500).json({ message: "Failed to fetch document", error: error.message });
+    }
+  });
+
+  // Upload and process single document
+  app.post("/api/documents/upload", isAuthenticated, requireRole('admin', 'data_entry', 'supervisory'), 
+    documentUpload.single('document'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      
+      if (!req.file) {
+        return res.status(400).json({ message: "No file uploaded" });
+      }
+      
+      const { processAndStoreDocument } = await import("./document-processor");
+      const result = await processAndStoreDocument(
+        req.file.path,
+        req.file.originalname,
+        userId
+      );
+      
+      // Clean up temp file
+      fs.unlinkSync(req.file.path);
+      
+      await logActivity(userId, req.userRole?.role, 'upload', 'document', result.documentId, {
+        fileName: result.fileName,
+        success: result.success,
+      }, req);
+      
+      res.json(result);
+    } catch (error: any) {
+      console.error("Error uploading document:", error);
+      res.status(500).json({ message: "Failed to upload document", error: error.message });
+    }
+  });
+
+  // Bulk upload multiple documents
+  app.post("/api/documents/bulk-upload", isAuthenticated, requireRole('admin', 'data_entry', 'supervisory'),
+    documentUpload.array('documents', 50), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const files = req.files as Express.Multer.File[];
+      
+      if (!files || files.length === 0) {
+        return res.status(400).json({ message: "No files uploaded" });
+      }
+      
+      const { processAndStoreDocument } = await import("./document-processor");
+      const results = [];
+      
+      for (const file of files) {
+        const result = await processAndStoreDocument(
+          file.path,
+          file.originalname,
+          userId
+        );
+        results.push(result);
+        
+        // Clean up temp file
+        fs.unlinkSync(file.path);
+      }
+      
+      const successCount = results.filter(r => r.success).length;
+      
+      await logActivity(userId, req.userRole?.role, 'bulk_upload', 'documents', undefined, {
+        totalFiles: files.length,
+        successCount,
+        failedCount: files.length - successCount,
+      }, req);
+      
+      res.json({
+        message: `Processed ${successCount} of ${files.length} documents`,
+        results,
+      });
+    } catch (error: any) {
+      console.error("Error bulk uploading documents:", error);
+      res.status(500).json({ message: "Failed to bulk upload documents", error: error.message });
+    }
+  });
+
+  // Ingest documents from server directory (admin only)
+  app.post("/api/admin/ingest-documents", isAuthenticated, requireRole('admin'), async (req: any, res) => {
+    try {
+      const userId = req.user?.claims?.sub;
+      const directory = req.body.directory || 'attached_assets/document_files';
+      
+      const { bulkIngestDocuments } = await import("./document-processor");
+      const results = await bulkIngestDocuments(directory, userId);
+      
+      const successCount = results.filter(r => r.success).length;
+      
+      await logActivity(userId, 'admin', 'ingest', 'documents', undefined, {
+        directory,
+        totalFiles: results.length,
+        successCount,
+      }, req);
+      
+      res.json({
+        message: `Ingested ${successCount} of ${results.length} documents`,
+        results,
+      });
+    } catch (error: any) {
+      console.error("Error ingesting documents:", error);
+      res.status(500).json({ message: "Failed to ingest documents", error: error.message });
+    }
+  });
+
   return httpServer;
 }

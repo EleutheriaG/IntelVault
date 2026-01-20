@@ -13,6 +13,7 @@ import LandingPage from "@/pages/landing";
 import Dashboard from "@/pages/dashboard";
 import DataEntry from "@/pages/data-entry";
 import Records from "@/pages/records";
+import Documents from "@/pages/documents";
 import ActivityLogs from "@/pages/activity-logs";
 import Analytics from "@/pages/analytics";
 import UserManagement from "@/pages/admin/users";
@@ -25,6 +26,7 @@ function AuthenticatedRouter() {
       <Route path="/" component={Dashboard} />
       <Route path="/data-entry" component={DataEntry} />
       <Route path="/records" component={Records} />
+      <Route path="/documents" component={Documents} />
       <Route path="/activity-logs" component={ActivityLogs} />
       <Route path="/analytics" component={Analytics} />
       <Route path="/admin/users" component={UserManagement} />
