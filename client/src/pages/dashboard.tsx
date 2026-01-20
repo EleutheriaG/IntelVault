@@ -36,6 +36,13 @@ interface DashboardStats {
   recentCases: { id: string; victimName: string; crime: string; date: string }[];
 }
 
+const statCardColors = {
+  primary: "bg-primary/10 text-primary",
+  destructive: "bg-destructive/10 text-destructive",
+  warning: "bg-amber-500/10 text-amber-600 dark:text-amber-400",
+  success: "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400",
+};
+
 function StatCard({
   title,
   value,
@@ -43,6 +50,7 @@ function StatCard({
   icon: Icon,
   trend,
   loading,
+  color = "primary",
 }: {
   title: string;
   value: number | string;
@@ -50,6 +58,7 @@ function StatCard({
   icon: React.ComponentType<{ className?: string }>;
   trend?: { value: number; positive: boolean };
   loading?: boolean;
+  color?: keyof typeof statCardColors;
 }) {
   if (loading) {
     return (
@@ -67,19 +76,24 @@ function StatCard({
     );
   }
 
+  const accentBg = color === "primary" ? "bg-primary" : color === "destructive" ? "bg-destructive" : color === "warning" ? "bg-amber-500" : "bg-emerald-500";
+
   return (
-    <Card className="hover-elevate">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
+    <Card className="hover-elevate overflow-visible relative">
+      <div className={`absolute left-0 top-0 bottom-0 w-1 rounded-l-lg ${accentBg}`} />
+      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2 pl-5">
         <CardTitle className="text-sm font-medium text-muted-foreground">{title}</CardTitle>
-        <Icon className="h-4 w-4 text-muted-foreground" />
+        <div className={`flex h-8 w-8 items-center justify-center rounded-lg ${statCardColors[color]}`}>
+          <Icon className="h-4 w-4" />
+        </div>
       </CardHeader>
-      <CardContent>
+      <CardContent className="pl-5">
         <div className="text-2xl font-bold" data-testid={`stat-${title.toLowerCase().replace(/\s+/g, "-")}`}>
           {value}
         </div>
         <p className="text-xs text-muted-foreground flex items-center gap-1 mt-1">
           {trend && (
-            <span className={trend.positive ? "text-accent" : "text-destructive"}>
+            <span className={trend.positive ? "text-emerald-600" : "text-destructive"}>
               <TrendingUp className={`h-3 w-3 inline ${!trend.positive && "rotate-180"}`} />
               {trend.value}%
             </span>
@@ -187,10 +201,10 @@ export default function Dashboard() {
   const isExternal = role ? isExternalUser(role) : false;
 
   return (
-    <div className="p-6 space-y-6">
-      <div className="flex flex-col gap-2">
+    <div className="p-6 lg:p-8 space-y-6 max-w-7xl mx-auto">
+      <div className="rounded-lg bg-gradient-to-r from-primary/10 via-primary/5 to-transparent border border-primary/10 p-6">
         <div className="flex items-center justify-between flex-wrap gap-4">
-          <div>
+          <div className="space-y-1">
             <h1 className="font-display text-3xl tracking-wide" data-testid="text-dashboard-title">
               WELCOME BACK, {(user?.firstName || "User").toUpperCase()}
             </h1>
@@ -218,6 +232,7 @@ export default function Dashboard() {
           description="Documented violations"
           icon={ClipboardList}
           loading={statsLoading}
+          color="primary"
         />
         <StatCard
           title="Violation Types"
@@ -225,6 +240,7 @@ export default function Dashboard() {
           description="Unique categories"
           icon={AlertTriangle}
           loading={statsLoading}
+          color="destructive"
         />
         <StatCard
           title="Recent Activity"
@@ -232,6 +248,7 @@ export default function Dashboard() {
           description="Actions this week"
           icon={Activity}
           loading={statsLoading}
+          color="warning"
         />
         <StatCard
           title="Data Entries"
@@ -239,6 +256,7 @@ export default function Dashboard() {
           description="Verified records"
           icon={CheckCircle}
           loading={statsLoading}
+          color="success"
         />
       </div>
 
@@ -335,6 +353,8 @@ export default function Dashboard() {
               ) : stats?.crimeTypeBreakdown?.length ? (
                 stats.crimeTypeBreakdown.map((crime, idx) => {
                   const percentage = stats.totalCases > 0 ? Math.round((crime.count / stats.totalCases) * 100) : 0;
+                  const chartColors = ["bg-destructive", "bg-amber-500", "bg-primary", "bg-emerald-500", "bg-purple-500"];
+                  const barColor = chartColors[idx % chartColors.length];
                   return (
                     <div key={idx}>
                       <div className="flex items-center justify-between text-sm mb-1">
@@ -342,7 +362,7 @@ export default function Dashboard() {
                         <span className="font-medium ml-2">{crime.count}</span>
                       </div>
                       <div className="h-2 rounded-full bg-muted overflow-hidden">
-                        <div className="h-full bg-destructive/70 rounded-full" style={{ width: `${percentage}%` }} />
+                        <div className={`h-full ${barColor} opacity-80 rounded-full`} style={{ width: `${percentage}%` }} />
                       </div>
                     </div>
                   );
