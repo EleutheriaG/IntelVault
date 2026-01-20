@@ -32,7 +32,8 @@ Preferred communication style: Simple, everyday language.
 - **Database**: PostgreSQL
 - **ORM**: Drizzle ORM with drizzle-zod for schema validation
 - **Schema Location**: `shared/schema.ts` contains all table definitions
-- **Key Tables**: users, sessions, user_roles, permissions, activity_logs, data_entries, countries, states, cities, categories
+- **Key Tables**: users, sessions, user_roles, permissions, activity_logs, data_entries, countries, states, cities, categories, documents
+- **Full-Text Search**: PostgreSQL tsvector with GIN indexes for document search
 
 ### Role System
 The application implements a comprehensive RBAC system with these roles:
@@ -88,6 +89,14 @@ Each role has specific permissions for creating, reading, updating, and approvin
 - **Radix UI**: Accessible component primitives
 - **Recharts**: Data visualization for analytics dashboard
 - **Lucide React**: Icon library
+
+### Document Management
+- **Document Library**: Full-text search across ingested case documents
+- **Text Extraction**: mammoth.js for DOCX file processing
+- **Field Extraction**: Intelligent parsing of victim names, crime types, dates, locations with confidence scoring
+- **Search Engine**: PostgreSQL tsvector with websearch_to_tsquery for user-friendly queries
+- **Highlighted Results**: ts_headline provides search snippets with matching terms highlighted
+- **22 Documents**: Ingested from attached_assets/document_files directory
 
 ### Build & Development
 - **Vite**: Frontend bundling with HMR
