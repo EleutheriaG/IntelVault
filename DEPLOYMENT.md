@@ -21,7 +21,7 @@ npm run build
 ```
 
 Build outputs:
-- `dist/index.cjs` - Bundled server application (2.5MB)
+- `dist/index.cjs` - Bundled server application
 - `dist/public/` - Static client assets
   - `index.html` - Main HTML file
   - `assets/` - CSS and JavaScript bundles
@@ -87,9 +87,11 @@ ISSUER_URL=<oidc-issuer-url>
 
 ## Deployment Checklist
 
-- [x] Build process tested and working
-- [x] GitHub Actions workflow configured
-- [x] Build artifacts generated successfully
+Before each deployment, verify:
+
+- [ ] Build process tested and working
+- [ ] GitHub Actions workflow configured
+- [ ] Build artifacts generated successfully
 - [ ] Environment variables configured on deployment target
 - [ ] Database migrations applied (`npm run db:push`)
 - [ ] Production domain configured

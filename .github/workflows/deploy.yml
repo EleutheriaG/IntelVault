@@ -46,7 +46,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     environment: 
-      name: ${{ github.event.inputs.environment || 'production' }}
+      name: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.environment || 'production' }}
     
     steps:
       - name: Download artifacts
