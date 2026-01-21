@@ -165,12 +165,17 @@ If you still wish to make it public (e.g., for portfolio purposes), ensure you:
 ### Environment Variables
 Create a `.env` file with:
 ```
-DATABASE_URL=postgresql://user:password@localhost:5432/datavault
-SESSION_SECRET=your-secret-key-here
+DATABASE_URL=postgresql://your-username:your-password@localhost:5432/datavault
+SESSION_SECRET=generate-a-strong-random-secret-here
 PORT=5000
 REPL_ID=your-repl-id (if using Replit Auth)
 ISSUER_URL=issuer-url (if using Replit Auth)
 ```
+
+**Important:** 
+- Use strong, randomly generated values for `SESSION_SECRET` (e.g., use `openssl rand -hex 32`)
+- Never commit the `.env` file to version control
+- Use different credentials for development and production
 
 ### Installation
 
@@ -192,9 +197,17 @@ npm start
 ```
 
 ### Demo Credentials
+
+⚠️ **For development/testing only** - Change these immediately in production:
 - Admin: `admin` / `admin123`
 - Data Entry: `dataentry` / `data123`
 - Analyst: `analyst` / `analyst123`
+
+**Production Security:**
+- Generate strong, unique passwords
+- Implement password complexity requirements
+- Enable multi-factor authentication
+- Rotate credentials regularly
 
 ## Security Notes
 
